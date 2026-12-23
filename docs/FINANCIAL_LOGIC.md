@@ -289,6 +289,9 @@ refundable       = min(credit_available, payment_capacity)
   sent back through **the provider that took that payment** (Stripe, PayPal or simulated). In the
   cancellation above, the $372.00 is refunded as $14.00 + $200.00 + $158.00 against the three original
   payments.
+- **Visible before confirming:** the cancellation preview lists the allocation (which payment, which
+  provider, how much, and what was already refunded from it), computed by the same `allocate_refund`
+  function that the refund itself uses.
 - **Double-click protection:** refunds are created as `pending` rows under the policy lock before the
   provider is called. Pending refunds immediately reduce both `credit_available` and `payment_capacity`,
   so a double click or a concurrent request finds nothing left to refund.
@@ -309,7 +312,40 @@ All metrics are computed from ledger and payment rows at request time. Nothing i
 | Customer credits | Total of all negative policy balances not yet refunded |
 | Refunds issued | Total of successful refunds |
 
-## 11. Where each rule is tested
+## 11. Edge-case scenarios (A–J)
+
+Each row is an automated test in `backend/tests/test_financial_scenarios.py`, run against PostgreSQL
+through the HTTP API.
+
+| | Scenario | Result |
+|---|---|---|
+| A | $200 add-on paid; start moved 7 days earlier | +$14.00 adjustment; balance $14.00 |
+| B | Then a second correction to a $210 position | −$4.00 (measured from $214, not $200); balance $10.00 |
+| C | $214 fully paid; corrected to $190 | −$24.00; customer credit $24.00 |
+| D | $150 of $200 paid; corrected to $214 | +$14.00; balance $64.00 |
+| E | $350/yr, 335 → 342 days | $321.23 → $327.95, adjustment **$6.72**: the difference of two rounded positions, not 7 × a rounded daily rate ($0.96 × 7 = $6.72 here only by coincidence; the test pins the method) |
+| F | $1,000 premium, $600 paid, $700 cancellation credit | Balance $400 → −$300; refund **$300**, the debt is offset first |
+| G | Payments $1,000 then $200; flat cancellation; $350 refunded first | $200 from the newer payment, then $150 from the older. Of the $850 left, $850.01 is refused (422) and $850.00 succeeds; afterwards nothing is refundable |
+| H | A payment is pending when the broker corrects | The pending payment is untouched and does not reduce the balance; no second payment can start; when it settles only the new $14.00 remains |
+| I | A payment completes after the policy was cancelled | It is applied normally; the excess becomes a refundable credit, and the cancellation preview warned about the pending payment |
+| J | Date and rate corrected so the premium is unchanged | A new revision and audit entry; **no** ledger entry and no amount due |
+
+Also tested: a backdated start requires the known-loss acknowledgment; a preview confirmed after another
+broker changed the policy is rejected with `409 stale_preview`; the preview and the committed
+correction are identical for several dates; corrections still work after the policy term has ended.
+
+## 12. Corrections: guarantees
+
+| Guarantee | How |
+|---|---|
+| Preview = result | Preview and apply call the same `_correction()` function on the same data |
+| No stale preview | The preview returns `expected_version` (the policy's `lock_version`); apply requires it and fails with `409 stale_preview` if anything changed since |
+| No duplicate | `Idempotency-Key` on the request; a replay returns the original result |
+| One writer at a time | `SELECT … FOR UPDATE` on the policy row |
+| Reason required | Validation rejects an empty reason |
+| Traceable | Each revision stores `previous_revision_id`, the balance before and after, the broker and the reason; each adjustment references the coverage's original charge (`related_entry_id`) |
+
+## 13. Where each rule is tested
 
 | Rule | Tests |
 |---|---|
@@ -317,4 +353,148 @@ All metrics are computed from ledger and payment rows at request time. Nothing i
 | ±$14 corrections, repeated and zero-value corrections | `test_finance_engine.py`, `test_interview_scenario.py` |
 | Cancellation (2,650 example, debt offset, future coverage) and refund limits | `test_finance_engine.py`, `test_refunds_and_seed.py` |
 | Full lifecycle against PostgreSQL | `test_interview_scenario.py::test_full_lifecycle_with_14_dollar_correction` |
-| Browser flow: correction, customer pays $14, cancel, $372 refund split | `frontend/tests/e2e/interview-scenario.spec.ts` |
+| Scenarios A–J, stale preview, acknowledgment, post-term corrections | `test_financial_scenarios.py` |
+| Reconciliation levels 1–3, invariants over random sequences, concurrency | `test_reconciliation.py` |
+| Browser flow: correction, customer pays $14, cancel, $372 refund split, reconciliation, integration log | `frontend/tests/e2e/interview-scenario.spec.ts` |
+
+---
+
+## 14. Reconciliation
+
+Reconciliation answers one question: **does every number on a statement agree with the records it
+comes from, and with what Stripe and PayPal actually hold?**
+
+It is **read-only**. It recomputes figures from raw rows and reports what it finds. It never posts,
+edits or deletes anything. A discrepancy is a signal for a person to investigate; the fix is a new,
+explained ledger entry, never a silent rewrite (see [DECISIONS.md](DECISIONS.md) D-30).
+
+| Where | What runs |
+|---|---|
+| Broker → policy page → **Reconciliation** tab | Levels 1–2 on load; level 3 on "Verify with providers" |
+| Broker → **Audit → Reconciliation** | Levels 1–2 for every policy, with book totals |
+| `GET /api/broker/policies/{id}/reconciliation` | Levels 1–2 |
+| `POST /api/broker/policies/{id}/reconciliation/provider-check` | Levels 1–3 (makes provider calls, still writes nothing financial) |
+| `GET /api/broker/reconciliation` | Book-wide levels 1–2 |
+
+Code: [`backend/app/services/reconciliation.py`](../backend/app/services/reconciliation.py).
+Tests: [`backend/tests/test_reconciliation.py`](../backend/tests/test_reconciliation.py).
+
+---
+
+### 14.1 The accounting identity
+
+Every ledger entry belongs to exactly one category, and its sign is fixed by its category:
+
+```
+Balance =   charges
+          + debit adjustments
+          − credit adjustments
+          − cancellation credits
+          − successful payments
+          + successful refunds
+```
+
+Positive means the customer owes money; negative means PolicyDesk owes the customer a credit.
+Pending and failed payments and refunds have **no** ledger entry, so they cannot move the balance.
+They are reported separately as "in flight".
+
+**Net written premium** = charges + debit adjustments − credit adjustments − cancellation credits.
+
+### 14.2 Level 1 · Internal ledger
+
+| Check | Passes when |
+|---|---|
+| `ledger_formula` | The sum of all entries equals the formula above, computed category by category |
+| `categories_exclusive` | Every entry has exactly one known type, and the category totals add up to the entry count |
+| `signs_and_currency` | Charges and debit adjustments are positive, everything that reduces the balance is negative, refunds are positive; every entry is USD |
+| `coverage_position:{code}` | For each coverage, its charges + adjustments + cancellation credits equal the premium of its **latest revision** |
+| `revision_chain:{code}` | Each revision is posted exactly once, as the difference from the previous revision, and every adjustment references the coverage's original charge |
+| `net_written_premium` | Net written premium equals the sum of the current coverage premiums |
+
+`coverage_position` and `revision_chain` are what prove the delta-adjustment model: the original $200
+charge is never changed, the +$14 correction is a separate entry, and $200 + $14 = $214 = the revised
+premium of revision #2.
+
+### 14.3 Level 2 · Payment records
+
+| Check | Detects |
+|---|---|
+| `payments_match_ledger` | A succeeded payment without a ledger entry (**missing**), with two entries (**duplicate**), with a different amount or currency, or without a provider reference; a pending / failed / canceled payment that has a ledger entry |
+| `refunds_match_ledger` | The same for refunds, plus a refund linked to another policy's payment, a provider different from the original payment's, and refunds that exceed their payment |
+
+Totals reported alongside: succeeded, pending and failed payments; succeeded and pending refunds.
+
+### 14.4 Level 3 · External provider
+
+For each payment and refund, PolicyDesk calls a **read-only** lookup and compares status, amount and
+currency:
+
+| Provider | Payment lookup | Refund lookup |
+|---|---|---|
+| Stripe | `GET /v1/checkout/sessions/{id}` (with the PaymentIntent) | `GET /v1/refunds/{id}` |
+| PayPal | `GET /v2/payments/captures/{id}`, or `GET /v2/checkout/orders/{id}` before capture | `GET /v2/payments/refunds/{id}` |
+
+The PayPal lookup is deliberately separate from payment confirmation, because confirming an approved
+PayPal order **captures** it, which is a write (D-32).
+
+#### Statuses
+
+| Status | Meaning |
+|---|---|
+| **Reconciled** | The check was performed and everything matches |
+| **Discrepancy detected** | The check was performed and something differs (shown with expected, actual and difference) |
+| **Pending verification** | Money is still in flight, at PolicyDesk or at the provider |
+| **Provider unavailable** | The lookup failed (network, provider outage); nothing was concluded |
+| **Not configured** | The transaction belongs to a provider whose keys are not set in this environment |
+| **Simulated** | A simulated demo payment: there is no external record to compare |
+| **Nothing to verify** | No transactions, or a refund the provider rejected at creation (no provider record exists) |
+| **Not checked yet** | Level 3 has not been run for this view |
+
+**Honesty rule (D-31):** level 3 shows *Reconciled* only if at least one transaction was actually
+compared with Stripe or PayPal and matched. A policy with only simulated payments shows *Simulated*.
+
+Every provider lookup is also recorded in the [integration log](INTEGRATIONS.md#integration-log) as
+`reconcile.payment_lookup` / `reconcile.refund_lookup`.
+
+### 14.5 What a discrepancy looks like
+
+Each check returns:
+
+```json
+{
+  "id": "payments_match_ledger",
+  "label": "Successful payments match payment ledger entries",
+  "status": "discrepancy",
+  "expected_cents": 385000,
+  "actual_cents": 365000,
+  "difference_cents": -20000,
+  "explanation": "stripe payment $200.00 succeeded but has no ledger entry",
+  "related": [{ "kind": "payment", "id": "3f2c…", "label": "stripe payment $200.00 succeeded but has no ledger entry" }]
+}
+```
+
+The **safe manual action** is always one that goes through the normal, audited workflow:
+- A payment pending locally but succeeded at the provider → **Check status** on the payment (replays
+  the provider state through the idempotent state machine).
+- A pending refund → **Retry** (same provider idempotency key, so it cannot pay out twice).
+- A real accounting difference → a broker correction with a reason, which posts a new entry.
+
+### 14.6 Invariants under test
+
+`test_reconciliation.py` runs eight seeded random sequences of issue → pay (succeeded / failed /
+pending) → add coverage → correct (earlier and later) → cancel → refund. Odd seeds start on
+2024-03-01 so the term spans Feb 29. After **every** step it asserts:
+
+1. The ledger balance equals the sum of posted entries.
+2. Successful payments equal payment ledger credits.
+3. Successful refunds equal refund ledger debits.
+4. Each coverage's ledger position equals its latest revision premium.
+5. Refunds never exceed the successful payments they go back to.
+6. Pending and failed transactions do not change the settled balance.
+7. Earlier ledger rows are unchanged after later operations (append-only).
+8. Levels 1 and 2 report *reconciled*.
+
+Further tests: a repeated webhook adds nothing; a replayed correction request is idempotent; three
+concurrent corrections on one policy produce exactly one success and two `409 stale_preview`
+responses; a deliberately broken record (a failed payment given a ledger entry via SQL) is reported
+as a discrepancy; a provider reporting a different amount is flagged with no local change.

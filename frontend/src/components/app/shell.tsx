@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Activity, ArrowLeftRight, CreditCard, FileText, LayoutDashboard, LogOut, Menu, ScrollText, Shield,
+  Activity, ArrowLeftRight, CreditCard, FileText, LayoutDashboard, LogOut, Menu, Plug, Scale, ScrollText, Shield,
   Settings, Undo2, UserRound, Users, X,
 } from "lucide-react";
 import Link from "next/link";
@@ -39,7 +39,11 @@ const BROKER_NAV: NavSection[] = [
       { href: "/broker/refunds", label: "Refunds", icon: Undo2 },
     ],
   },
-  { label: "Audit", items: [{ href: "/broker/activity", label: "Activity Log", icon: ScrollText }] },
+  { label: "Audit", items: [
+    { href: "/broker/activity", label: "Activity Log", icon: ScrollText },
+    { href: "/broker/integrations", label: "Integration Log", icon: Plug },
+    { href: "/broker/reconciliation", label: "Reconciliation", icon: Scale },
+  ] },
 ];
 
 const PORTAL_NAV: NavSection[] = [

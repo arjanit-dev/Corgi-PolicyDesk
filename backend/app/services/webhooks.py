@@ -24,6 +24,7 @@ from app.integrations import get_provider
 from app.integrations.base import InvalidWebhook, ProviderUnavailable, WebhookNotification
 from app.models import Payment, WebhookEvent
 
+from . import integration_log
 from .common import system_actor
 from .payments import PaymentMismatch, _find_payment_for_state, apply_payment_state
 from .refunds import apply_refund_state, find_refund_for_state
@@ -66,6 +67,8 @@ def handle_webhook(db: Session, provider_name: str, headers: dict[str, str], bod
         notification = provider.parse_webhook({k.lower(): v for k, v in headers.items()}, body)
     except InvalidWebhook as exc:
         log.warning("webhook rejected", extra={"provider": provider_name, "outcome": "invalid_signature"})
+        integration_log.record(provider=provider_name, operation="webhook.rejected", direction="inbound",
+                               status="failed", result="invalid_signature", error=str(exc))
         return 400, {"status": "invalid", "detail": str(exc)}
     except ProviderUnavailable:
         return 503, {"status": "verification_unavailable"}
@@ -73,31 +76,53 @@ def handle_webhook(db: Session, provider_name: str, headers: dict[str, str], bod
     actor = system_actor(f"{provider_name}-webhook")
     log_extra = {"provider": provider_name, "event_type": notification.event_type, "event_id": notification.event_id}
 
+    def _log(status: str, result: str, event: WebhookEvent | None = None, error: str | None = None) -> None:
+        state = notification.payment or notification.refund
+        integration_log.record(
+            provider=provider_name, operation=f"webhook.{notification.event_type}", direction="inbound",
+            status=status, result=result, external_event_id=notification.event_id,
+            payment_id=(event.payment_id if event else None) or link.get("payment_id"),
+            refund_id=(event.refund_id if event else None) or link.get("refund_id"),
+            amount_cents=state.amount_cents if state else None, currency=state.currency if state else None,
+            external_reference=(getattr(state, "provider_payment_id", None) or getattr(state, "provider_refund_id", None)
+                                if state else notification.capture_order_id),
+            attempt=event.attempts if event else None, error=error,
+        )
+
+    link: dict = {}
     event = _claim_event(db, provider_name, notification)
     if event is None:
         db.commit()
         log.info("webhook duplicate", extra={**log_extra, "outcome": "duplicate"})
+        _log("duplicate", "already_processed")
         return 200, {"status": "duplicate"}
     db.commit()  # persist the receipt before doing any work
 
     try:
-        outcome = _process(db, provider_name, provider, notification, actor)
+        outcome = _process(db, provider_name, provider, notification, actor, link)
         event = _claim_event(db, provider_name, notification)
         if event is None:  # processed concurrently by another delivery
             db.rollback()
+            _log("duplicate", "processed_concurrently")
             return 200, {"status": "duplicate"}
         status = "ignored" if outcome.startswith("ignored") or outcome in ("unmatched", "duplicate") else "processed"
         _finish(event, status, None if status == "processed" else outcome)
+        event.payment_id = link.get("payment_id")
+        event.refund_id = link.get("refund_id")
         db.commit()
         log.info("webhook handled", extra={**log_extra, "outcome": outcome})
+        _log("succeeded" if status == "processed" else "ignored", outcome, event)
         return 200, {"status": status, "outcome": outcome}
     except (PaymentMismatch, BusinessRuleError) as exc:
         # Permanent problem (e.g. amount mismatch): keep the audit note, stop provider retries.
         db.commit()
         event = _claim_event(db, provider_name, notification) or event
         _finish(event, "failed", f"rejected: {exc}")
+        event.payment_id = link.get("payment_id")
+        event.refund_id = link.get("refund_id")
         db.commit()
         log.warning("webhook rejected", extra={**log_extra, "outcome": "rejected"})
+        _log("failed", "rejected", event, f"rejected: {exc}")
         return 200, {"status": "rejected"}
     except Exception as exc:  # noqa: BLE001 - recorded and retried by the provider
         db.rollback()
@@ -106,10 +131,12 @@ def handle_webhook(db: Session, provider_name: str, headers: dict[str, str], bod
             _finish(event, "failed", f"error: {type(exc).__name__}")
             db.commit()
         log.exception("webhook processing error", extra=log_extra)
+        _log("failed", "error", event, f"error: {type(exc).__name__}")
         return 500, {"status": "error"}
 
 
-def _process(db: Session, provider_name: str, provider, n: WebhookNotification, actor) -> str:
+def _process(db: Session, provider_name: str, provider, n: WebhookNotification, actor, link: dict) -> str:
+    """Apply the notification. ``link`` receives the matched payment / refund id."""
     if n.capture_order_id:
         # PayPal: buyer approved but never returned to our site -> capture server-side now.
         payment = db.execute(
@@ -117,6 +144,7 @@ def _process(db: Session, provider_name: str, provider, n: WebhookNotification, 
         ).scalar_one_or_none()
         if payment is None:
             return "unmatched"
+        link["payment_id"] = payment.id
         if payment.status == "succeeded":
             return "duplicate"
         state = provider.fetch_payment_state(n.capture_order_id, str(payment.id))
@@ -125,10 +153,12 @@ def _process(db: Session, provider_name: str, provider, n: WebhookNotification, 
         payment = _find_payment_for_state(db, provider_name, n.payment)
         if payment is None:
             return "unmatched"
+        link["payment_id"] = payment.id
         return apply_payment_state(db, payment.id, n.payment, actor=actor, source=f"webhook:{n.event_type}")
     if n.refund is not None:
         refund = find_refund_for_state(db, provider_name, n.refund)
         if refund is None:
             return "unmatched"
+        link["refund_id"] = refund.id
         return apply_refund_state(db, refund.id, n.refund, actor=actor, source=f"webhook:{n.event_type}")
     return "ignored_event_type"

@@ -113,7 +113,8 @@ def test_password_change_rules(world):
     assert wrong.status_code == 422 and wrong.json()["error"]["code"] == "wrong_password"
     short = world.client.post("/api/auth/password", headers=tess, json={"current_password": "Temp-Pass-2026", "new_password": "short"})
     assert short.status_code == 422
-    ok = world.client.post("/api/auth/password", headers=tess, json={"current_password": "Temp-Pass-2026", "new_password": "Brand-New-Pass-1"})
+    ok = world.client.post("/api/auth/password", headers=tess,
+                           json={"current_password": "Temp-Pass-2026", "new_password": "Brand-New-Pass-1"})
     assert ok.status_code == 200
     assert world.client.post("/api/auth/login", json={"email": "tess@templogin.example", "password": "Temp-Pass-2026"}).status_code == 401
     assert world.client.post("/api/auth/login", json={"email": "tess@templogin.example", "password": "Brand-New-Pass-1"}).status_code == 200
@@ -125,3 +126,16 @@ def test_shared_demo_accounts_cannot_change_password():
     assert _is_shared_demo_account("Broker@PolicyDesk.example")
     assert _is_shared_demo_account("grace@harborpointmarine.example")
     assert not _is_shared_demo_account("tess@templogin.example")
+
+
+def test_ping_is_public_and_does_not_need_the_database(client, monkeypatch):
+    """Render's health check and uptime monitors call /api/ping; it must never open a DB connection,
+    so keeping the API awake does not keep the serverless database awake."""
+    from app.core import db as db_module
+
+    def no_db(*_a, **_k):
+        raise AssertionError("ping touched the database")
+
+    monkeypatch.setattr(db_module.engine, "connect", no_db)
+    r = client.get("/api/ping")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}

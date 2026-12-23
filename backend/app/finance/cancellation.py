@@ -23,7 +23,7 @@ from datetime import date
 from .corrections import CoverageTerms
 from .money import format_usd
 from .premium import FinanceError, PremiumCalculation, covered_days, prorated_premium
-from .refunds import RefundAvailability, RefundablePayment, refund_availability
+from .refunds import RefundablePayment, RefundAvailability, refund_availability
 
 
 @dataclass(frozen=True)

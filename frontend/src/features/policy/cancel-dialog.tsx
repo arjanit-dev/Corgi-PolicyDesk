@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, newIdempotencyKey } from "@/lib/api";
 import { formatCents, formatDate, todayIso } from "@/lib/format";
+import { PROVIDER_LABEL } from "@/lib/labels";
 import type { CancellationPreview, PolicyDetail } from "@/types/api";
 
 function CancelDialogContent({ policy, open, onOpenChange }: { policy: PolicyDetail; open: boolean; onOpenChange: (v: boolean) => void }) {
@@ -132,6 +133,22 @@ function CancelDialogContent({ policy, open, onOpenChange }: { policy: PolicyDet
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">{p.explanation}</p>
               </details>
+              {p.refund_allocation.length > 0 && (
+                <div className="rounded-lg border bg-card px-3 py-2 text-sm" data-testid="refund-allocation">
+                  <div className="mb-1.5 text-xs font-medium text-muted-foreground">Refund allocation · newest payment first, back to the original provider</div>
+                  <ul className="space-y-1">
+                    {p.refund_allocation.map((a) => (
+                      <li key={a.payment_id} className="flex flex-wrap items-baseline justify-between gap-x-3 tabular">
+                        <span>{PROVIDER_LABEL[a.provider]} payment of {formatCents(a.payment_amount_cents)}
+                          {a.paid_at && <span className="text-muted-foreground"> · {formatDate(a.paid_at.slice(0, 10))}</span>}
+                          {a.already_refunded_cents > 0 && <span className="text-muted-foreground"> · {formatCents(a.already_refunded_cents)} already refunded</span>}
+                        </span>
+                        <span className="font-medium">{formatCents(a.amount_cents)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {p.warnings.map((w) => <p key={w} className="flex gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning"><AlertTriangle className="size-4 shrink-0" />{w}</p>)}
             </div>
           )}

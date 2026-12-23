@@ -33,7 +33,7 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
         claims = decode_access_token(_token(request))
         user_id = uuid.UUID(claims["sub"])
     except (jwt.PyJWTError, ValueError, KeyError):
-        raise Unauthorized("Invalid or expired session")
+        raise Unauthorized("Invalid or expired session") from None
     user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise Unauthorized("Invalid or expired session")
@@ -70,4 +70,4 @@ def parse_uuid(value: str, what: str = "resource") -> uuid.UUID:
     except ValueError:
         from app.core.errors import NotFound
 
-        raise NotFound(f"{what.capitalize()} not found")
+        raise NotFound(f"{what.capitalize()} not found") from None

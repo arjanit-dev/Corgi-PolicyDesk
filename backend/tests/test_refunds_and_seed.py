@@ -70,7 +70,43 @@ def test_seed_builds_interview_scenario(client):
     # Metrics are computed from the ledger: cross-check the identity.
     assert m["outstanding_cents"] - m["customer_credits_cents"] == (
         m["net_written_premium_cents"] - m["payments_collected_cents"] + m["refunds_issued_cents"])
+    # Deterministic correction examples: every seeded policy reconciles, and the amounts match.
+    book = client.get("/api/broker/reconciliation", headers=broker).json()
+    assert book["status"] == "reconciled", [p["discrepancy_labels"] for p in book["policies"] if p["discrepancies"]]
+    by_number = {p["policy_number"]: p for p in book["policies"]}
+    ridgeline, summit = by_number["PD-2026-001002"], by_number["PD-2026-001007"]
+    assert ridgeline["balance_cents"] == -1_000          # negative correction left a $10.00 credit
+    assert summit["balance_cents"] == 0                  # +$21.00 then -$9.00, net $12.00 paid
+    summit_detail = client.get(f"/api/broker/policies/{summit['policy_id']}", headers=broker).json()
+    adjustments = [(e["entry_type"], e["amount_cents"]) for e in summit_detail["ledger"] if "adjustment" in e["entry_type"]]
+    assert adjustments == [("debit_adjustment", 2_100), ("credit_adjustment", -900)]
+    jordan = client.post("/api/auth/login", json={"email": "jordan@policydesk.example", "password": "Broker!Demo2026"})
+    assert jordan.status_code == 200
     # Re-running without --reset does not duplicate anything.
     seed(reset=False)
     with SessionLocal() as s:
         assert len(s.execute(select(Policy)).scalars().all()) == 7
+
+
+def test_seed_adds_a_missing_demo_broker_without_touching_existing_data(client):
+    """A database seeded by an older version (no second broker) gains the login on the next start."""
+    from sqlalchemy import func, text
+
+    from app.core.db import SessionLocal
+    from app.models import LedgerEntry, User
+    from scripts.seed import seed
+
+    seed(reset=True)
+    with SessionLocal() as s:
+        # Simulate the older seed: the second broker's login does not exist yet.
+        s.execute(text("UPDATE users SET email = 'retired-broker@policydesk.example' WHERE email = 'jordan@policydesk.example'"))
+        s.commit()
+        entries_before = s.execute(select(func.count()).select_from(LedgerEntry)).scalar_one()
+    assert client.post("/api/auth/login", json={"email": "jordan@policydesk.example",
+                                                "password": "Broker!Demo2026"}).status_code == 401
+    seed(reset=False)
+    assert client.post("/api/auth/login", json={"email": "jordan@policydesk.example",
+                                                "password": "Broker!Demo2026"}).status_code == 200
+    with SessionLocal() as s:
+        assert s.execute(select(func.count()).select_from(LedgerEntry)).scalar_one() == entries_before
+        assert s.execute(select(func.count()).select_from(User).where(User.role == "broker")).scalar_one() == 3

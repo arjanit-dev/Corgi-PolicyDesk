@@ -81,6 +81,9 @@ class CorrectionPreviewIn(_Strict):
 class CorrectionIn(CorrectionPreviewIn):
     reason: Reason
     expected_version: StrictInt
+    #: Required when the effective date moves earlier (retroactive coverage): the broker confirms
+    #: the known-loss check for the added days was done. A documented demo business rule.
+    acknowledged_no_known_losses: bool = False
 
 
 class CancellationPreviewIn(_Strict):

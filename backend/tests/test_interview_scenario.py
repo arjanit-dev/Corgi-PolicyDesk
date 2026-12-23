@@ -67,8 +67,9 @@ def test_full_lifecycle_with_14_dollar_correction(world):
 
     # Confirm the correction.
     key = uuid.uuid4().hex
+    assert preview["requires_loss_acknowledgment"] is True
     body = {"effective_date": "2026-09-16", "reason": "Broker found the coverage began a week earlier",
-            "expected_version": preview["expected_version"]}
+            "expected_version": preview["expected_version"], "acknowledged_no_known_losses": True}
     r = world.post(f"/api/broker/policies/{pid}/coverages/{cyber['id']}/corrections", world.broker, body, key=key)
     assert r.status_code == 201, r.text
     policy = r.json()
@@ -188,7 +189,8 @@ def test_correction_validation(world):
                           json={"effective_date": "2026-09-16", "expected_version": 1}, headers=world.broker)
     assert r.status_code == 422
     r = world.client.post(f"/api/broker/policies/{pid}/coverages/{cyber['id']}/corrections",
-                          json={"effective_date": "2026-09-16", "reason": "valid reason", "expected_version": 2},
+                          json={"effective_date": "2026-09-16", "reason": "valid reason", "expected_version": 2,
+                                "acknowledged_no_known_losses": True},
                           headers=world.broker)
     assert r.status_code == 422 and r.json()["error"]["code"] == "idempotency_key_required"
     # Base coverage cannot start after an additional coverage.

@@ -1,0 +1,54 @@
+{
+ "policy": "PD-2026-001003",
+ "status": "reconciled",
+ "checked_at": "2026-12-23T22:13:44.240107+00:00",
+ "levels": [
+  {
+   "level": 1,
+   "status": "reconciled"
+  },
+  {
+   "level": 2,
+   "status": "reconciled"
+  },
+  {
+   "level": 3,
+   "status": "reconciled"
+  }
+ ],
+ "transactions": [
+  {
+   "kind": "payment",
+   "provider": "simulated",
+   "local_status": "succeeded",
+   "provider_status": null,
+   "expected_cents": 150000,
+   "actual_cents": null,
+   "status": "simulated",
+   "explanation": "Simulated payment: there is no external record to compare.",
+   "reference": "sim_pay_se\u2026"
+  },
+  {
+   "kind": "payment",
+   "provider": "stripe",
+   "local_status": "succeeded",
+   "provider_status": "succeeded",
+   "expected_cents": 1750,
+   "actual_cents": 1750,
+   "status": "reconciled",
+   "explanation": "stripe holds the same status, amount and currency.",
+   "reference": "pi_3UppjLJ\u2026"
+  },
+  {
+   "kind": "payment",
+   "provider": "paypal",
+   "local_status": "succeeded",
+   "provider_status": "succeeded",
+   "expected_cents": 2300,
+   "actual_cents": 2300,
+   "status": "reconciled",
+   "explanation": "paypal holds the same status, amount and currency.",
+   "reference": "9LL423283R\u2026"
+  }
+ ]
+}

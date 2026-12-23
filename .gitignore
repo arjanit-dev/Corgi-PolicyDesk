@@ -1,22 +1,26 @@
-# secrets: only .env.example is committed
+# Secrets: only the templates are committed
 .env
 .env.*
 !.env.example
 
-# python
+# Python
 __pycache__/
 .venv/
 .pytest_cache/
 
-# node / next.js
+# Node / Next.js
 node_modules/
 .next/
 *.tsbuildinfo
 next-env.d.ts
 
-# playwright output
+# Playwright output (the curated copy in evidence/ is kept)
 test-results/
 playwright-report/
+!evidence/test-results/
 
-# macOS
+# Local working notes, never published
+/notes/
+
+# OS files
 .DS_Store

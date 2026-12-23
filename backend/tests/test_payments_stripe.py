@@ -219,7 +219,8 @@ def test_overpayment_becomes_credit(world, fake_stripe):
     world.pay_simulated(pid)
     v = world.broker_policy(pid)["lock_version"]
     world.post(f"/api/broker/policies/{pid}/coverages/{cyber['id']}/corrections", world.broker,
-               {"effective_date": "2026-09-16", "reason": "earlier start", "expected_version": v})
+               {"effective_date": "2026-09-16", "reason": "earlier start", "expected_version": v,
+                "acknowledged_no_known_losses": True})
     payment = _start_stripe_payment(world, pid)  # $14 checkout opened
     v = world.broker_policy(pid)["lock_version"]
     world.post(f"/api/broker/policies/{pid}/coverages/{cyber['id']}/corrections", world.broker,

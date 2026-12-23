@@ -13,7 +13,7 @@ from __future__ import annotations
 import argparse
 import sys
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select, text
 
@@ -27,7 +27,7 @@ from app.models import Customer, InsuranceProduct, Payment, User
 from app.services import payments as payment_svc
 from app.services import policies as policy_svc
 from app.services import refunds as refund_svc
-from app.services.common import Actor
+from app.services.common import Actor, policy_summary
 from app.services.policies import CoverageInput
 
 PRODUCT = {
@@ -73,6 +73,9 @@ CUSTOMERS = [
 ]
 
 BROKER_EMAIL = "broker@policydesk.example"
+# A second broker so actor attribution (who corrected what) and concurrent-correction
+# protection can be demonstrated with two real accounts.
+BROKER2_EMAIL = "jordan@policydesk.example"
 # Policyholder logins. Juniper = interview scenario; Harbor and Bluebird owe money after seeding,
 # so a reviewer can pay through the Stripe / PayPal sandboxes straight away.
 CUSTOMER_LOGINS = {
@@ -84,7 +87,7 @@ CUSTOMER_LOGINS = {
 
 
 def ts(d: date, hour: int = 15) -> datetime:
-    return datetime(d.year, d.month, d.day, hour, 0, tzinfo=timezone.utc)
+    return datetime(d.year, d.month, d.day, hour, 0, tzinfo=UTC)
 
 
 def _pay(db, policy, amount: int, when: datetime, *, outcome: str = "succeeded", creator: User | None = None,
@@ -109,12 +112,38 @@ def _pay(db, policy, amount: int, when: datetime, *, outcome: str = "succeeded",
 
 
 def _wipe(db) -> None:
-    tables = ["webhook_events", "audit_logs", "ledger_entries", "refunds", "payments", "policy_events",
+    tables = ["integration_events", "webhook_events", "audit_logs", "ledger_entries", "refunds", "payments", "policy_events",
               "coverage_revisions", "coverages", "policies", "users", "customers", "insurance_products"]
     # TRUNCATE does not fire the row-level append-only triggers; it is only used for demo resets.
     db.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE"))
     db.execute(text("ALTER SEQUENCE policy_number_seq RESTART WITH 1001"))
     db.commit()
+
+
+def _stable_id(name: str) -> uuid.UUID:
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"policydesk-demo:{name}")
+
+
+DEMO_BROKERS = [(BROKER_EMAIL, "Avery Brooks"), (BROKER2_EMAIL, "Jordan Reyes")]
+
+
+def _ensure_demo_brokers(db, settings) -> list[str]:
+    """Create demo broker logins added after a database was first seeded, without touching its data.
+
+    A deployment seeded by an older version keeps its financial history; only the missing
+    sign-in accounts are added, so a new demo login works without a reset.
+    """
+    added = []
+    for email, name in DEMO_BROKERS:
+        if db.execute(select(User).where(User.email == email)).scalar_one_or_none() is None:
+            user_id = _stable_id(f"user:{email}")
+            if db.get(User, user_id) is not None:   # the stable id is taken (the email was changed)
+                user_id = uuid.uuid4()
+            db.add(User(id=user_id, email=email, full_name=name, role="broker",
+                        password_hash=hash_password(settings.demo_broker_password)))
+            added.append(email)
+    db.commit()
+    return added
 
 
 def seed(reset: bool = False) -> None:
@@ -125,25 +154,28 @@ def seed(reset: bool = False) -> None:
         if reset:
             _wipe(db)
         elif db.execute(select(User).where(User.email == BROKER_EMAIL)).scalar_one_or_none():
-            print("Demo data already present; nothing to do (use --reset to rebuild).")
+            added = _ensure_demo_brokers(db, settings)
+            print(f"Demo data already present; added demo brokers: {added or 'none'} (use --reset to rebuild).")
             return
 
         product = InsuranceProduct(**PRODUCT)
         db.add(product)
         # Stable ids for seeded customers and users: a demo reset then keeps existing
         # browser sessions valid (the JWT subject still exists) instead of logging everyone out.
-        def stable_id(name: str) -> uuid.UUID:
-            return uuid.uuid5(uuid.NAMESPACE_URL, f"policydesk-demo:{name}")
+        stable_id = _stable_id
 
         customers = {}
         for key, name, industry, contact, email, phone, street, city, state, zip_ in CUSTOMERS:
-            customers[key] = Customer(id=stable_id(f"customer:{key}"), legal_name=name, industry=industry, contact_name=contact, email=email, phone=phone,
-                                      address_line1=street, city=city, state=state, postal_code=zip_)
+            customers[key] = Customer(id=stable_id(f"customer:{key}"), legal_name=name, industry=industry, contact_name=contact,
+                                      email=email, phone=phone, address_line1=street, city=city, state=state, postal_code=zip_)
             db.add(customers[key])
         db.flush()
         broker = User(id=stable_id(f"user:{BROKER_EMAIL}"), email=BROKER_EMAIL, full_name="Avery Brooks", role="broker",
                       password_hash=hash_password(settings.demo_broker_password))
         db.add(broker)
+        broker2 = User(id=stable_id(f"user:{BROKER2_EMAIL}"), email=BROKER2_EMAIL, full_name="Jordan Reyes", role="broker",
+                       password_hash=hash_password(settings.demo_broker_password))
+        db.add(broker2)
         holders = {}
         for key, email in CUSTOMER_LOGINS.items():
             holders[key] = User(id=stable_id(f"user:{email}"), email=email, full_name=customers[key].contact_name, role="policyholder",
@@ -151,6 +183,7 @@ def seed(reset: bool = False) -> None:
             db.add(holders[key])
         db.flush()
         b = Actor(broker.id, broker.email, "broker", full_name=broker.full_name)
+        b2 = Actor(broker2.id, broker2.email, "broker", full_name=broker2.full_name)
         gl = lambda annual=None: CoverageInput("general_liability", annual_premium_cents=annual)  # noqa: E731
 
         # 1) INTERVIEW SCENARIO — Juniper Lane Bakery: base paid, $200 Cyber add-on paid.
@@ -168,6 +201,16 @@ def seed(reset: bool = False) -> None:
                                     start_date=date(2026, 3, 1), end_date=date(2027, 3, 1), base=gl(2_400_00),
                                     now=ts(date(2026, 2, 20)))
         _pay(db, p, 2_400_00, ts(date(2026, 3, 2)), creator=holders["ridgeline"])
+        #    Completed NEGATIVE correction: Equipment Breakdown ($365/yr = $1.00/day) was recorded as
+        #    starting Sep 1 but really started Sep 11, so 10 fewer days are owed → -$10.00 customer credit.
+        p = policy_svc.add_coverage(db, b, policy_id=p.id, item=CoverageInput("equipment_breakdown"),
+                                    effective_date=date(2026, 9, 1), reason="New walk-in boiler equipment",
+                                    now=ts(date(2026, 8, 28)))
+        _pay(db, p, policy_summary(db, p.id).outstanding, ts(date(2026, 8, 30)), creator=holders["ridgeline"])
+        eb = next(c for c in p.coverages if c.code == "equipment_breakdown")
+        p = policy_svc.apply_correction(db, b2, policy_id=p.id, coverage_id=eb.id, effective_date=date(2026, 9, 11),
+                                        reason="Equipment delivered Sep 11, not Sep 1 (delivery receipt)",
+                                        expected_version=p.lock_version, now=ts(date(2026, 9, 20), 11))
 
         # 3) Active with outstanding balance after a partial payment — Harbor Point.
         p = policy_svc.issue_policy(db, b, customer_id=customers["harbor"].id, product_code="BOP",
@@ -179,7 +222,7 @@ def seed(reset: bool = False) -> None:
         p = policy_svc.issue_policy(db, b, customer_id=customers["copperleaf"].id, product_code="BOP",
                                     start_date=date(2026, 11, 1), end_date=date(2027, 11, 1), base=gl(1_825_00),
                                     now=ts(date(2026, 10, 28)))
-        _pay(db, p, 1_825_00, datetime.now(timezone.utc) - timedelta(hours=3), outcome="pending")
+        _pay(db, p, 1_825_00, datetime.now(UTC) - timedelta(hours=3), outcome="pending")
 
         # 5) Cancelled and refunded — Northwind Freight.
         p = policy_svc.issue_policy(db, b, customer_id=customers["northwind"].id, product_code="BOP",
@@ -206,12 +249,24 @@ def seed(reset: bool = False) -> None:
         p = policy_svc.add_coverage(db, b, policy_id=p.id, item=CoverageInput("employment_practices"),
                                     effective_date=date(2026, 7, 1), reason="New hires; EPL added",
                                     now=ts(date(2026, 6, 28)))
-        from app.services.common import policy_summary
-
         _pay(db, p, policy_summary(db, p.id).outstanding, ts(date(2026, 7, 2)))
+        #    Completed POSITIVE correction followed by a second one (multiple consecutive corrections):
+        #    EPL ($1,095/yr = $3.00/day) really started Jun 24 (+7 days = +$21.00, by Avery), then Jordan
+        #    finds the signed application dated Jun 27 (-3 days = -$9.00). Each delta is measured against
+        #    the latest position, so the net is +$12.00, which the customer then paid.
+        epl = next(c for c in p.coverages if c.code == "employment_practices")
+        p = policy_svc.apply_correction(db, b, policy_id=p.id, coverage_id=epl.id, effective_date=date(2026, 6, 24),
+                                        reason="Employees onboarded Jun 24; coverage should start then",
+                                        expected_version=p.lock_version, acknowledged_no_known_losses=True,
+                                        now=ts(date(2026, 7, 20), 10))
+        p = policy_svc.apply_correction(db, b2, policy_id=p.id, coverage_id=epl.id, effective_date=date(2026, 6, 27),
+                                        reason="Signed EPL application is dated Jun 27",
+                                        expected_version=p.lock_version, now=ts(date(2026, 7, 22), 15))
+        _pay(db, p, policy_summary(db, p.id).outstanding, ts(date(2026, 7, 25)))
         db.commit()
         print("Seeded demo data:")
-        print(f"  broker      {BROKER_EMAIL}")
+        print(f"  broker      {BROKER_EMAIL}  (Avery Brooks)")
+        print(f"  broker      {BROKER2_EMAIL}  (Jordan Reyes)")
         for key, email in CUSTOMER_LOGINS.items():
             print(f"  customer    {email}  ({customers[key].legal_name})")
         print("  passwords   DEMO_BROKER_PASSWORD / DEMO_CUSTOMER_PASSWORD (see .env.example)")

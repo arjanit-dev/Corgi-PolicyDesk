@@ -39,7 +39,7 @@ from scripts.seed import PRODUCT  # noqa: E402
 
 STRIPE_WEBHOOK_SECRET = "whsec_test_policydesk"
 PASSWORD = "Correct-Horse-9"
-TABLES = ["webhook_events", "audit_logs", "ledger_entries", "refunds", "payments", "policy_events",
+TABLES = ["integration_events", "webhook_events", "audit_logs", "ledger_entries", "refunds", "payments", "policy_events",
           "coverage_revisions", "coverages", "policies", "users", "customers", "insurance_products"]
 
 
@@ -192,6 +192,14 @@ class FakeStripe(StripeProvider):
         from app.integrations.stripe_provider import session_to_state
 
         return session_to_state(self.sessions[provider_order_id])
+
+    def lookup_payment(self, provider_order_id, provider_payment_id):
+        return self.fetch_payment_state(provider_order_id, "")
+
+    def lookup_refund(self, provider_refund_id):
+        r = next(x for x in self.refunds if f"re_test_{x['refund_id'][:8]}" == provider_refund_id)
+        return ProviderRefundState(status=r.get("status", self.refund_status), provider_refund_id=provider_refund_id,
+                                   refund_ref=r["refund_id"], amount_cents=r["amount"], currency="USD")
 
     def cancel_checkout(self, provider_order_id):
         s = self.sessions[provider_order_id]

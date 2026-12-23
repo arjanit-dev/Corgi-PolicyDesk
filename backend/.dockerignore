@@ -1,5 +1,11 @@
+# Only the application, migrations and start-up scripts go into the image.
 .venv
 __pycache__
 .pytest_cache
 .env
 tests
+pytest.ini
+requirements-dev.txt
+Dockerfile
+.dockerignore
+ruff.toml

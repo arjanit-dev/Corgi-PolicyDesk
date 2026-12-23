@@ -12,13 +12,40 @@ PolicyDesk has two roles:
 
 All customers are fictional, all amounts are USD, and every payment provider runs in test / sandbox mode.
 
+## Quick demo (one minute)
+
+**Live app:** https://policydesk-app-omega.vercel.app (the API sleeps when idle: the first sign-in can
+take up to a minute; the login page says so while it waits).
+
+1. On the login page click **Avery Brooks (Broker)**.
+2. Open **Policies → PD-2026-001001** (Juniper Lane Bakery). Base $3,650.00 and the Cyber Liability
+   add-on $200.00 are both paid; the balance is **$0.00**.
+3. On **Cyber Liability** click **Correct**, pick **Sep 16, 2026** (currently Sep 23).
+4. The preview shows 100 → 107 days, $200.00 → $214.00, **adjustment +$14.00**, balance after $14.00.
+   Open **How was this calculated?** for the formula. Try any other date; the preview recalculates.
+5. Enter a reason, tick the known-loss confirmation (required because cover now starts earlier),
+   **Confirm**.
+6. **Statement** tab: the original $200.00 charge is still there; the +$14.00 correction is a separate
+   line. **Reconciliation** tab: all checks pass.
+7. Sign out, click **Maya Chen**: she sees $14.00 due with *"corrected to start 7 days earlier … At
+   $2.00 per day for 7 days, this results in an additional charge of $14.00"*, and can pay it with
+   Stripe (`4242 4242 4242 4242`) or PayPal sandbox.
+
+Then: **Audit → Integration Log** shows the provider calls; **Audit → Reconciliation** checks the whole
+book. To start over, the broker menu has **Reset demo data**.
+
+**Evidence:** [evidence/](evidence/README.md) (real Stripe and PayPal sandbox runs, scenario exports,
+test output).
+
 | Document | Contents |
 |---|---|
-| [docs/FINANCIAL_LOGIC.md](docs/FINANCIAL_LOGIC.md) | Premium, correction, cancellation and refund rules, with the complete $14 example |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System and data model diagrams, request and payment lifecycles, trade-offs |
+| [docs/FINANCIAL_LOGIC.md](docs/FINANCIAL_LOGIC.md) | Premium, correction, cancellation and refund rules; the complete $14 example; scenarios A–J; reconciliation |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System and data model diagrams, request, payment and correction flows, trade-offs |
+| [docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) | What every folder and file is for, and how they depend on each other |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | CI/CD pipeline, releasing to production, migrations, rollback, cold starts |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Dated decision log: what was decided, alternatives, trade-offs and open questions |
-| [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Stripe and PayPal setup, webhooks, what is verified, evidence collection |
-| [evidence/](evidence/) | A full sandbox run per provider: broker onboarding → payment → confirmation → refund, with logs |
+| [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Stripe and PayPal setup, webhooks, integration log, failure recovery, what is verified |
+| [evidence/](evidence/README.md) | Sandbox runs per provider, scenario exports, screenshots, test output |
 
 ---
 
@@ -31,13 +58,18 @@ All customers are fictional, all amounts are USD, and every payment provider run
 - **Policies:**
   - issue a policy with a base coverage and optional add-ons;
   - add coverage mid-term (prorated from its effective date);
-  - **correct the effective date or annual premium retroactively**, with a server-calculated preview
-    and a "How was this calculated?" breakdown;
+  - **correct the effective date or annual premium retroactively**, with a server-calculated preview,
+    a "How was this calculated?" breakdown, stale-preview protection, and a known-loss confirmation
+    when cover is backdated;
   - cancel with a pro-rata preview and an automatic refund through the original provider.
 - **Policy page:** summary, coverages with revision history, statement (ledger), payments and
   refunds, timeline, and audit trail.
 - **Transactions, Refunds, Activity log:** book-wide views, with a "Check status" action for pending
   payments.
+- **Reconciliation:** per policy and for the whole book, three read-only levels: ledger, payment
+  records, and (on request) Stripe / PayPal records. See [FINANCIAL_LOGIC.md §14](docs/FINANCIAL_LOGIC.md#14-reconciliation).
+- **Integration log:** every outbound provider call and inbound webhook, with references, timings,
+  attempts, correlation IDs and sanitized errors; filterable.
 - **Navigation:** ⌘K search across policies and customers, and notifications that open the exact
   payment or ledger line they refer to.
 
@@ -84,7 +116,7 @@ All customers are fictional, all amounts are USD, and every payment provider run
 │   │   ├── models/         # SQLAlchemy models
 │   │   ├── schemas/        # Pydantic request models
 │   │   └── services/       # transactions, locking, idempotency, ledger posting, views
-│   ├── alembic/            # migrations 0001 (schema + append-only triggers), 0002 (ledger seq)
+│   ├── alembic/            # migrations 0001 (schema + triggers), 0002 (ledger seq), 0003 (integration log)
 │   ├── scripts/            # seed.py (idempotent demo data), start.sh
 │   └── tests/              # 63 tests
 ├── frontend/
@@ -130,7 +162,8 @@ appear as payment options as soon as their keys are set. See [docs/INTEGRATIONS.
 
 | Role | E-mail | Password |
 |---|---|---|
-| Broker | `broker@policydesk.example` | `Broker!Demo2026` |
+| Broker: Avery Brooks | `broker@policydesk.example` | `Broker!Demo2026` |
+| Broker: Jordan Reyes (second broker, for attribution) | `jordan@policydesk.example` | `Broker!Demo2026` |
 | Policyholder: Juniper Lane Bakery (interview scenario) | `maya.chen@juniperlane.example` | `Customer!Demo2026` |
 | Policyholder: Harbor Point Marine (balance due) | `grace@harborpointmarine.example` | `Customer!Demo2026` |
 | Policyholder: Bluebird Coffee (failed payment) | `elena@bluebirdroasters.example` | `Customer!Demo2026` |
@@ -152,12 +185,12 @@ All seeded payments use the **simulated** provider and are labelled "Simulated (
 | Policy | Customer | State |
 |---|---|---|
 | PD-2026-001001 | Juniper Lane Bakery | **Interview scenario:** $3,650 base paid; Cyber $730/yr from Sep 23, 2026 = $200, paid. Ready for the live correction |
-| PD-2026-001002 | Ridgeline Plumbing | Active and fully paid |
+| PD-2026-001002 | Ridgeline Plumbing | Paid; Equipment Breakdown start corrected 10 days **later** by Jordan: −$10.00, customer credit $10.00 |
 | PD-2026-001003 | Harbor Point Marine | Active, partial payment, balance outstanding |
 | PD-2026-001004 | Copperleaf Dental | Payment pending (checkout started, not completed) |
 | PD-2026-001005 | Northwind Freight | Cancelled Aug 1, 2026 and refunded |
 | PD-2026-001006 | Bluebird Coffee | Card declined, full balance outstanding |
-| PD-2026-001007 | Summit Ridge Architects | Add-on coverage purchased mid-term and paid |
+| PD-2026-001007 | Summit Ridge Architects | EPL add-on mid-term, then two corrections: +$21.00 (Avery), −$9.00 (Jordan); the net $12.00 paid |
 
 ### Resetting the demo
 **Data loss warning:** this deletes **all** data in the target database and re-seeds it. It is meant
@@ -226,6 +259,7 @@ alembic revision --autogenerate -m "describe change"   # create (review the gene
 ```
 - `0001` creates the schema, all constraints and the append-only triggers.
 - `0002` adds the ledger `seq` column.
+- `0003` adds `integration_events` and backfills it from existing payments, refunds and webhooks.
 
 ---
 
@@ -254,8 +288,8 @@ cd frontend && npx tsc --noEmit && npx eslint src && npm run build
 
 | Suite | Result |
 |---|---|
-| Backend (pytest) | **63 passed** |
-| Playwright E2E | **4 passed**: interview correction → customer pays $14 → cancel → $372 refund split; new business (create customer → issue → pay → add coverage → pay); invalid session cookie; session survives demo reset |
+| Backend (lint, tests) | **101 passed** (output: [evidence/test-results/](evidence/test-results/)) |
+| Playwright E2E | **4 passed**: interview correction (with acknowledgment, revision history, reconciliation) → customer pays $14 → cancel with refund allocation → $372 refund split → book reconciliation and integration log; new business (create customer → issue → pay → add coverage → pay); invalid session cookie; session survives demo reset |
 | TypeScript strict, ESLint | clean |
 | `next build` (inside the frontend Docker image) | passes |
 
@@ -267,43 +301,41 @@ cd frontend && npx tsc --noEmit && npx eslint src && npm run build
   out-of-order events, amount / currency mismatch, concurrent payment requests, PayPal capture
   idempotency.
 - **Authorization:** broker vs policyholder permissions; customer data isolation.
+- **Scenarios A–J** (`test_financial_scenarios.py`): repeated corrections, corrections after payment,
+  partial payments, fractional cents, cancellation with debt, refund allocation, pending payments,
+  payment after cancellation, zero-value corrections, stale previews, known-loss acknowledgment.
+- **Reconciliation and invariants** (`test_reconciliation.py`): levels 1–3, deliberately broken
+  records, the integration log, and eight random operation sequences checked after every step.
 
 ---
 
 ## Deployment
 
-**Status:** configured, not yet live. Free tiers only; no card required.
+**Live** on free tiers (no card required):
 
-| Component | Host | Configuration |
+| Component | Host | URL |
 |---|---|---|
-| Database | Vercel Postgres (Neon, free) | Vercel → Storage → Neon, region Washington, D.C. (US East). The API uses `DATABASE_URL_UNPOOLED` (direct connection: safe for migrations and psycopg prepared statements); `postgres://…` is accepted and converted to the psycopg driver. Does not expire. |
-| Backend | Render web service (Docker, free) | [`render.yaml`](render.yaml) Blueprint: builds `backend/Dockerfile`, health check `/api/health`, runs migrations and the idempotent demo seed on start, and redeploys only after CI passes. |
-| Frontend | Vercel | Root directory `frontend`, framework Next.js. Environment variable `BACKEND_URL` = the Render URL. |
-| CI | GitHub Actions | [`.github/workflows/ci.yml`](.github/workflows/ci.yml): backend pytest against PostgreSQL; frontend type check, lint and build. |
+| Frontend | Vercel (`frontend/`, functions in `iad1`) | https://policydesk-app-omega.vercel.app |
+| API | Render, Docker web service, Virginia ([`render.yaml`](render.yaml)) | https://policydesk-api-gavz.onrender.com |
+| Database | Vercel Postgres (Neon), US East | private |
+| CI | GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) | — |
 
-**Order of steps:**
-1. **Vercel (frontend):** New Project → import the repository → **Import single project** for `frontend` →
-   Root Directory `frontend` → add `BACKEND_URL=https://policydesk-api.onrender.com` → Deploy.
-2. **Vercel (database):** Storage → Create Database → Neon (Free), region Washington, D.C. (iad1).
-   Open its `.env.local` tab and copy `DATABASE_URL_UNPOOLED`.
-3. **Render (API):** New → Blueprint → select this repository. Enter the `sync: false` values when
-   prompted: `DATABASE_URL` (from step 2), the Stripe test key, the PayPal sandbox client ID / secret,
-   and `FRONTEND_URL` / `CORS_ORIGINS` = the Vercel URL. `JWT_SECRET` is generated by Render. Leave the
-   webhook values empty for now. If Render assigns a different API URL, update `BACKEND_URL` on Vercel
-   and redeploy.
-4. **Webhooks (optional, for live delivery):**
-   - Stripe Dashboard → Developers → Webhooks → endpoint `https://<service>.onrender.com/api/webhooks/stripe`,
-     events `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
-     `checkout.session.async_payment_failed`, `checkout.session.expired`, `payment_intent.payment_failed`,
-     `refund.created`, `refund.updated`, `refund.failed`; put the signing secret in `STRIPE_WEBHOOK_SECRET`.
-   - PayPal developer app → Webhooks → `https://<service>.onrender.com/api/webhooks/paypal`; put the
-     webhook ID in `PAYPAL_WEBHOOK_ID`.
-5. **Smoke test:** `https://<service>.onrender.com/api/health` lists `stripe`, `paypal` and `simulated`;
-   sign in on Vercel as the broker and as Maya.
+**How a change reaches production:**
+1. A push or pull request runs CI: backend tests, a production-mode start of the backend Docker image
+   against an empty database, and frontend lint / build / type check.
+2. Render deploys the API only after every check passes (`autoDeployTrigger: checksPass`). The new
+   instance migrates the database, then must answer its health check (`/api/ping`) before it receives
+   traffic.
+3. Vercel builds and deploys the frontend.
+
+**Cold starts:** the free API sleeps after 15 idle minutes. Opening any page wakes it in the
+background, and a free uptime monitor on `/api/ping` keeps it awake.
+
+First-time setup, environment variables, migrations policy, rollback and the cold-start measures:
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 **Notes:**
-- Render's free service sleeps when idle; open `/api/health` a minute before a demo.
-- Startup refuses Stripe live keys and non-sandbox PayPal URLs, and refuses to start in production
+- Start-up refuses Stripe live keys and non-sandbox PayPal URLs, and refuses to start in production
   without a `JWT_SECRET`.
 - The demo accounts and the "Reset demo data" action are intentional on this deployment: all data is
   fictional, and reviewers need to repeat the scenario. Demo accounts cannot change their passwords.

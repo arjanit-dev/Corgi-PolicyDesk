@@ -1,0 +1,43 @@
+{
+ "summary": {
+  "total": 2,
+  "succeeded": 2,
+  "failed": 0,
+  "pending": 0,
+  "last_successful_provider_interaction": "2026-12-23T22:13:44.234696+00:00"
+ },
+ "items": [
+  {
+   "occurred_at": "2026-12-23T22:13:44.234696+00:00",
+   "provider": "paypal",
+   "direction": "outbound",
+   "operation": "reconcile.payment_lookup",
+   "status": "succeeded",
+   "result": "succeeded",
+   "policy_number": "PD-2026-001003",
+   "amount_cents": 2300,
+   "currency": "USD",
+   "duration_ms": 2009,
+   "attempt": 1,
+   "correlation_id": "9901d2530b5e4a51",
+   "error": null,
+   "external_reference": "9LL423283R\u2026"
+  },
+  {
+   "occurred_at": "2026-12-23T22:13:42.211912+00:00",
+   "provider": "stripe",
+   "direction": "outbound",
+   "operation": "reconcile.payment_lookup",
+   "status": "succeeded",
+   "result": "succeeded",
+   "policy_number": "PD-2026-001003",
+   "amount_cents": 1750,
+   "currency": "USD",
+   "duration_ms": 373,
+   "attempt": 1,
+   "correlation_id": "9901d2530b5e4a51",
+   "error": null,
+   "external_reference": "pi_3UppjLJ\u2026"
+  }
+ ]
+}

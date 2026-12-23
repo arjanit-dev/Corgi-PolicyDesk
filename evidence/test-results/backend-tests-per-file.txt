@@ -1,0 +1,8 @@
+  10 tests/test_authorization.py
+  22 tests/test_finance_engine.py
+  18 tests/test_financial_scenarios.py
+   7 tests/test_interview_scenario.py
+   7 tests/test_payments_paypal.py
+  15 tests/test_payments_stripe.py
+  18 tests/test_reconciliation.py
+   4 tests/test_refunds_and_seed.py

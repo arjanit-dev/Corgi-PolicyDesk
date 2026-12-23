@@ -314,9 +314,105 @@ sleeps when idle, so the first request after a pause takes about a minute.
 type check, lint and production build. Render redeploys only after those checks pass
 (`autoDeployTrigger: checksPass`). Playwright E2E stays local: it needs the full stack and demo reset.
 
+### D-30 · Reconciliation is read-only and split into three levels — 2026-12-23 · Accepted
+**Decision:** `services/reconciliation.py` recomputes every figure from raw rows and reports; it never
+writes. Level 1 checks the ledger against itself and against the coverage revisions, level 2 checks
+payment and refund records against their ledger entries, and level 3 compares each Stripe / PayPal
+transaction with the provider's record. Levels 1–2 run on every page load; level 3 runs only when a
+broker presses "Verify with providers", because it makes network calls.
+
+**Alternatives:** a nightly job that "repairs" drift. Rejected: an automatic fix would rewrite
+financial history, which the append-only ledger exists to prevent. A discrepancy is a signal for a
+person, and the fix is a new, explained entry.
+
+**Trade-off:** level 3 is on demand and per policy. Production would run it on a schedule and alert.
+
+### D-31 · Level 3 never reports "reconciled" without a real provider comparison — 2026-12-23 · Accepted
+**Decision:** a policy whose transactions are all simulated reports level 3 as **Simulated**, and an
+unconfigured provider as **Not configured**. "Reconciled" requires at least one transaction that was
+actually looked up at Stripe or PayPal and matched. Found while capturing evidence: the first version
+rolled up "no discrepancies" as "reconciled".
+
+### D-32 · Read-only provider lookups, separate from confirmation — 2026-12-23 · Accepted
+**Decision:** providers expose `lookup_payment` / `lookup_refund` for reconciliation. For PayPal this
+is a `GET` on the capture or order. The existing `fetch_payment_state` could not be reused because for
+PayPal it *captures* an approved order (a write). Fixed in the same change: PayPal captures in
+`PARTIALLY_REFUNDED` or `REFUNDED` state now map to `succeeded` (the payment did succeed; refunds are
+tracked separately). They used to fall through to `pending`.
+
+### D-33 · Integration log written in its own transaction, without foreign keys — 2026-12-23 · Accepted
+**Decision:** every provider call (outbound) and webhook (inbound) is recorded in `integration_events`
+through a separate database session, so the row survives when the business transaction rolls back,
+which is exactly when it is needed. The table has no foreign keys for the same reason (the payment it
+refers to may not have committed). Errors pass through `sanitize()`, which strips API keys, webhook
+secrets, bearer tokens and card-like numbers; raw payloads are never stored. Migration 0003 backfills
+rows from existing payments, refunds and webhooks, marked *Reconstructed*.
+
+**Alternatives:** reuse `audit_logs`. Rejected: the audit log answers "who did what"; the integration
+log answers "what did we send and receive", with timings, attempts and correlation IDs.
+
+**Trade-off:** one extra short write per provider call.
+
+### D-34 · Retroactive start requires a known-loss acknowledgment — 2026-12-23 · Open question
+**Decision:** a correction that moves a coverage start **earlier** (backdating cover) is rejected
+unless the broker confirms: "I confirm that the required checks for known losses during the additional
+coverage period have been completed." The confirmation is stored on the revision and in the audit log.
+Moving a start later, or changing only the rate, needs no confirmation.
+
+**Why open:** this is a demo stand-in for an underwriting rule (no-known-loss letters). The real wording
+and process belong to the carrier.
+
+### D-35 · Second demo broker and deterministic correction examples — 2026-12-23 · Accepted
+**Decision:** the seed adds Jordan Reyes (`jordan@policydesk.example`) and three finished corrections
+made through the real service layer: a negative one (Ridgeline, −$10.00 credit), and two consecutive
+ones on Summit (+$21.00 by Avery, −$9.00 by Jordan, then paid). The interview policy PD-2026-001001
+stays untouched so the reviewer can perform the $14 correction live.
+
+**Dates:** corrections and cancellation depend only on the policy's own dates, not on today, so the
+interview scenario keeps working after the policy term ends (2027-01-01). Only the displayed status
+("Active" / "Expired") uses today's date. Tested by
+`test_financial_scenarios.py::test_correction_still_works_after_the_policy_term_has_ended`.
+
+### D-36 · Cold starts: wake on page load, ping without the database — 2026-12-23 · Accepted
+**Decision:** three measures against free-tier cold starts, after measuring that the API itself is
+ready about 2 seconds after start and answers in under 15 ms. The delay is the platform waking up.
+- Every browser tab calls `/api/wake` once, which calls the API's `/api/health`. The API and the
+  database start waking while the user is still on the login page.
+- A new `/api/ping` answers without touching the database. Render's health check and an optional
+  uptime monitor use it, so keeping the API awake never keeps Neon awake.
+- Vercel functions are pinned to `iad1`, next to the API and the database.
+
+**Alternatives:**
+- Point the uptime monitor at `/api/health`. Rejected: Neon could then never scale to zero, and the
+  free compute quota would run out within the month.
+- A GitHub Actions cron as the keep-alive. Rejected: on a private repository it would use more than
+  the free Actions minutes.
+
+**Trade-off:** Render's health check no longer proves the database works. A broken database still
+stops a deploy, because migrations run before the server starts.
+
+### D-37 · CI starts the production image before a deploy — 2026-12-23 · Accepted
+**Decision:** a third CI job builds `backend/Dockerfile`, starts it with `ENVIRONMENT=production`
+against an empty PostgreSQL, and checks `/api/ping`, `/api/health` and a demo login. Render deploys
+only after all checks pass, so a broken image, migration or start-up check cannot reach production.
+The workflow has read-only permissions and job timeouts, and runs on `main` are never cancelled,
+because a deploy waits for them.
+
+### D-38 · Start-up seed adds missing demo logins; fewer documents — 2026-12-23 · Accepted
+**Decision:**
+- When demo data already exists, the start-up seed now only adds missing demo broker logins.
+  The live database was seeded before Jordan Reyes existed, and his login failed. A reset would
+  have fixed it, but it also wipes the data reviewers are using.
+- The repository keeps the documents a reader needs: README, the decision log, financial logic
+  (now including reconciliation), integrations, architecture, deployment and project structure.
+  Working notes (demo script, requirement checklist) stay out of the repository.
+
+**Alternative:** require a demo reset after every seed change. Rejected: it is a manual step that is
+easy to forget before a review.
+
 ---
 
 ## Open items (not decisions)
 - Webhook delivery has been verified only by automated tests with signed fixtures, not yet against
   live sandbox deliveries (see [INTEGRATIONS.md](INTEGRATIONS.md)).
-- The public deployment is configured (`render.yaml`, Vercel project settings in the README); going live is in progress.
+- The public deployment runs the code up to commit `fc94798`. Decisions D-30 to D-38 go live with the next push.

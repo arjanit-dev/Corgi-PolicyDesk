@@ -250,6 +250,9 @@ export interface CorrectionPreview {
   balance_before_cents: number;
   balance_after_cents: number;
   explanation: string;
+  current_revision_number: number;
+  requires_loss_acknowledgment: boolean;
+  loss_acknowledgment_text: string;
 }
 
 export interface CancellationLine {
@@ -288,6 +291,14 @@ export interface CancellationPreview {
   explanation: string;
   pending_payments: number;
   warnings: string[];
+  refund_allocation: {
+    payment_id: string;
+    provider: Provider;
+    amount_cents: number;
+    payment_amount_cents: number;
+    already_refunded_cents: number;
+    paid_at: string | null;
+  }[];
 }
 
 export interface RefundPreview extends RefundAvailability {
@@ -345,4 +356,97 @@ export interface ProviderOption {
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> };
   detail?: { loc: (string | number)[]; msg: string }[];
+}
+
+// ------------------------------------------------------------------------------ audit
+
+export type ReconStatus =
+  | "reconciled" | "discrepancy" | "pending_verification" | "provider_unavailable" | "not_configured" | "simulated" | "not_run" | "nothing_to_verify";
+
+export interface ReconCheck {
+  id: string;
+  label: string;
+  status: ReconStatus;
+  expected_cents: number | null;
+  actual_cents: number | null;
+  difference_cents: number | null;
+  explanation: string;
+  related: { kind: string; id: string; label: string }[];
+}
+
+export interface ReconProviderRow {
+  kind: "payment" | "refund";
+  id: string;
+  provider: Provider;
+  local_status: string;
+  provider_status: string | null;
+  expected_cents: number;
+  actual_cents: number | null;
+  reference: string | null;
+  status: ReconStatus;
+  explanation: string;
+}
+
+export interface PolicyReconciliation {
+  policy_id: string;
+  policy_number: string;
+  checked_at: string;
+  status: ReconStatus;
+  totals: Record<string, number>;
+  levels: [
+    { level: 1; name: string; status: ReconStatus; checks: ReconCheck[] },
+    { level: 2; name: string; status: ReconStatus; checks: ReconCheck[] },
+    { level: 3; name: string; status: ReconStatus; checked: boolean; transactions: ReconProviderRow[] },
+  ];
+}
+
+export interface BookReconciliation {
+  checked_at: string;
+  status: ReconStatus;
+  totals: Record<string, number>;
+  policies: {
+    policy_id: string;
+    policy_number: string;
+    policy_status: string;
+    customer_id: string;
+    customer_name: string;
+    status: ReconStatus;
+    balance_cents: number;
+    net_written_premium_cents: number;
+    discrepancies: number;
+    discrepancy_labels: string[];
+    pending_payments: number;
+    pending_refunds: number;
+  }[];
+}
+
+export interface IntegrationEvent {
+  id: string;
+  occurred_at: string;
+  provider: Provider;
+  operation: string;
+  direction: "outbound" | "inbound";
+  status: "succeeded" | "failed" | "pending" | "ignored" | "duplicate";
+  result: string | null;
+  is_simulated: boolean;
+  policy_id: string | null;
+  policy_number: string | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  payment_id: string | null;
+  refund_id: string | null;
+  amount_cents: number | null;
+  currency: string | null;
+  external_reference: string | null;
+  external_event_id: string | null;
+  correlation_id: string | null;
+  attempt: number;
+  duration_ms: number | null;
+  error: string | null;
+  reconstructed: boolean;
+}
+
+export interface IntegrationLog {
+  items: IntegrationEvent[];
+  summary: { total: number; succeeded: number; failed: number; pending: number; last_successful_provider_interaction: string | null };
 }

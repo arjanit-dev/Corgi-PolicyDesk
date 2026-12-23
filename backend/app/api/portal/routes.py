@@ -50,7 +50,8 @@ def overview(actor: Actor = Depends(policyholder), db: Session = Depends(get_db)
     events = db.execute(
         select(PolicyEvent).where(PolicyEvent.policy_id.in_(ids)).order_by(PolicyEvent.occurred_at.desc()).limit(6)
     ).scalars().all() if ids else []
-    users = {u.id: u for u in db.execute(select(User).where(User.id.in_({e.actor_user_id for e in events if e.actor_user_id}))).scalars()} if events else {}
+    actor_ids = {e.actor_user_id for e in events if e.actor_user_id}
+    users = {u.id: u for u in db.execute(select(User).where(User.id.in_(actor_ids))).scalars()} if actor_ids else {}
     pending = db.execute(select(Payment).where(Payment.customer_id == actor.customer_id, Payment.status == "pending")).scalars().all()
     refunds_pending = db.execute(
         select(Refund).where(Refund.policy_id.in_(ids), Refund.status == "pending")

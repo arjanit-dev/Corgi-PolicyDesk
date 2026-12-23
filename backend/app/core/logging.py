@@ -54,6 +54,9 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
             response = await call_next(request)
         finally:
             request_id_var.reset(token)
+        if request.url.path == "/api/ping" and response.status_code == 200:
+            response.headers["x-request-id"] = rid
+            return response  # health checks and uptime monitors would otherwise flood the log
         logging.getLogger("policydesk.http").info(
             "request",
             extra={

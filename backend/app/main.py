@@ -38,8 +38,15 @@ def create_app() -> FastAPI:
     app.include_router(portal_router)
     app.include_router(webhook_router)
 
+    @app.get("/api/ping")
+    def ping():
+        """Liveness only: no database access. Used by Render's health check and by uptime monitors,
+        so keeping the API awake never keeps the serverless database (Neon) awake as well."""
+        return {"status": "ok"}
+
     @app.get("/api/health")
     def health():
+        """Readiness: also proves the database answers. Called when a page loads (see /api/wake)."""
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return {

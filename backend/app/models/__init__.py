@@ -405,6 +405,49 @@ class WebhookEvent(Base):
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class IntegrationEvent(Base):
+    """One interaction between PolicyDesk and an external payment provider: an outbound API
+    call (create checkout, look up a payment, refund ...) or an inbound webhook delivery.
+
+    Written in its own short transaction so a failed call is still recorded when the business
+    transaction around it rolls back. For that reason it holds plain UUIDs, not foreign keys.
+    Never stores credentials, authorization headers, card data or raw provider payloads.
+    """
+
+    __tablename__ = "integration_events"
+    __table_args__ = (
+        CheckConstraint("direction IN ('outbound', 'inbound')", name="ck_integration_direction"),
+        CheckConstraint("status IN ('succeeded', 'failed', 'pending', 'ignored', 'duplicate')",
+                        name="ck_integration_status"),
+        Index("ix_integration_events_occurred", "occurred_at"),
+        Index("ix_integration_events_payment", "payment_id"),
+        Index("ix_integration_events_refund", "refund_id"),
+        Index("ix_integration_events_policy", "policy_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)
+    operation: Mapped[str] = mapped_column(String(60), nullable=False)
+    direction: Mapped[str] = mapped_column(String(10), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    #: What the provider reported (paid, pending, refunded ...), distinct from whether the call worked.
+    result: Mapped[str | None] = mapped_column(String(40))
+    is_simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    policy_id: Mapped[uuid.UUID | None] = mapped_column()
+    payment_id: Mapped[uuid.UUID | None] = mapped_column()
+    refund_id: Mapped[uuid.UUID | None] = mapped_column()
+    amount_cents: Mapped[int | None] = mapped_column(BigInteger)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    external_reference: Mapped[str | None] = mapped_column(String(255))
+    external_event_id: Mapped[str | None] = mapped_column(String(255))
+    correlation_id: Mapped[str | None] = mapped_column(String(32))
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    error: Mapped[str | None] = mapped_column(Text)
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_logs"
     __table_args__ = (Index("ix_audit_logs_entity", "entity_type", "entity_id"),
@@ -429,6 +472,7 @@ __all__ = [
     "CoverageRevision",
     "Customer",
     "InsuranceProduct",
+    "IntegrationEvent",
     "LedgerEntry",
     "Payment",
     "Policy",

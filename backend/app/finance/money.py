@@ -10,8 +10,6 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
 
-CURRENCY = "USD"
-
 
 def to_cents(value: Decimal) -> int:
     """Round a Decimal amount *expressed in cents* to an integer number of cents."""

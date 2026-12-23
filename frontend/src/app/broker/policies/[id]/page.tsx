@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PolicyReconciliationPanel } from "@/features/reconciliation";
 import { AddCoverageDialog } from "@/features/policy/add-coverage-dialog";
 import { CancelDialog } from "@/features/policy/cancel-dialog";
 import { CorrectionDialog } from "@/features/policy/correction-dialog";
@@ -87,6 +88,7 @@ export default function BrokerPolicyPage() {
           <TabsTrigger value="payments">Payments & refunds</TabsTrigger>
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="audit">Audit trail</TabsTrigger>
+          <TabsTrigger value="reconciliation" data-testid="tab-reconciliation">Reconciliation</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6" printAll>
@@ -151,6 +153,10 @@ export default function BrokerPolicyPage() {
           <Panel title="Policy timeline"><Timeline events={p.timeline} /></Panel>
         </TabsContent>
 
+        <TabsContent value="reconciliation">
+          <PolicyReconciliationPanel policyId={p.id} />
+        </TabsContent>
+
         <TabsContent value="audit" printAll>
           <Panel title="Audit trail" description="Who did what and when, including confirmations from Stripe and PayPal." bodyClassName="p-0">
             <AuditList entries={p.audit ?? []} />
@@ -202,17 +208,19 @@ function CoverageRow({ coverage: c, canCorrect, onCorrect }: { coverage: Coverag
           <Table>
             <TableHeader><TableRow className="hover:bg-transparent">
               <TableHead className="hidden sm:table-cell">Rev.</TableHead><TableHead>Type</TableHead><TableHead>Effective</TableHead><TableHead className="hidden text-right md:table-cell">Days</TableHead>
-              <TableHead className="hidden text-right md:table-cell">Annual</TableHead><TableHead className="text-right">Premium</TableHead><TableHead className="hidden lg:table-cell">Reason</TableHead><TableHead className="hidden lg:table-cell">By / when</TableHead>
+              <TableHead className="hidden text-right md:table-cell">Annual</TableHead><TableHead className="text-right">Premium</TableHead><TableHead className="text-right">Difference</TableHead><TableHead className="hidden lg:table-cell">Reason</TableHead><TableHead className="hidden lg:table-cell">By / when</TableHead>
             </TableRow></TableHeader>
             <TableBody className="tabular">
-              {c.revisions.map((r) => (
-                <TableRow key={r.id} className="hover:bg-transparent">
+              {c.revisions.map((r, i) => (
+                <TableRow key={r.id} className="hover:bg-transparent" data-testid={`revision-${c.code}-${r.revision_number}`}>
                   <TableCell className="hidden sm:table-cell">#{r.revision_number}</TableCell>
                   <TableCell className="capitalize">{r.change_type}</TableCell>
                   <TableCell className="whitespace-normal sm:whitespace-nowrap">{formatDate(r.effective_date)} → {formatDate(r.end_date)}<span className="block text-xs text-muted-foreground md:hidden">{r.covered_days} days</span></TableCell>
                   <TableCell className="hidden text-right md:table-cell">{r.covered_days}</TableCell>
                   <TableCell className="hidden text-right md:table-cell"><Money cents={r.annual_premium_cents} /></TableCell>
                   <TableCell className="text-right"><Money cents={r.premium_cents} /></TableCell>
+                  <TableCell className="text-right">{i === 0 ? <span className="text-xs text-muted-foreground">charge</span>
+                    : <Money cents={r.premium_cents - c.revisions[i - 1].premium_cents} signed />}</TableCell>
                   <TableCell className="hidden max-w-56 truncate lg:table-cell" title={r.reason}>{r.reason}</TableCell>
                   <TableCell className="hidden text-xs whitespace-nowrap text-muted-foreground lg:table-cell">{r.created_by} · {formatDateTime(r.created_at)}</TableCell>
                 </TableRow>

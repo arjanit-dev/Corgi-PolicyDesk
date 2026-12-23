@@ -134,6 +134,16 @@ class StripeProvider:
             raise ProviderUnavailable("Could not retrieve Stripe Checkout Session") from exc
         return session_to_state(session)
 
+    def lookup_payment(self, provider_order_id: str, provider_payment_id: str | None) -> ProviderPaymentState:
+        return self.fetch_payment_state(provider_order_id, "")  # retrieving a session is read-only
+
+    def lookup_refund(self, provider_refund_id: str) -> ProviderRefundState:
+        try:
+            refund = self._client.v1.refunds.retrieve(provider_refund_id)
+        except stripe.StripeError as exc:
+            raise ProviderUnavailable("Could not retrieve Stripe refund") from exc
+        return refund_to_state(refund)
+
     def cancel_checkout(self, provider_order_id: str) -> bool:
         try:
             session = self._client.v1.checkout.sessions.retrieve(provider_order_id)

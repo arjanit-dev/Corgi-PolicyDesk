@@ -39,6 +39,9 @@ log = logging.getLogger("policydesk.paypal")
 
 _CAPTURE_STATUS = {
     "COMPLETED": "succeeded",
+    # A refunded capture was still collected; the refunds are tracked as their own records.
+    "PARTIALLY_REFUNDED": "succeeded",
+    "REFUNDED": "succeeded",
     "PENDING": "pending",
     "DECLINED": "failed",
     "FAILED": "failed",
@@ -211,7 +214,7 @@ class PayPalProvider:
         if resp.status_code not in (200, 201):
             raise ProviderUnavailable(f"PayPal order creation failed ({resp.status_code}: {self._issue(resp)})")
         order = resp.json()
-        link = next((l["href"] for l in order.get("links", []) if l.get("rel") in ("payer-action", "approve")), None)
+        link = next((ln["href"] for ln in order.get("links", []) if ln.get("rel") in ("payer-action", "approve")), None)
         if not link:
             raise ProviderUnavailable("PayPal order has no approval link")
         return CheckoutSession(provider_order_id=order["id"], checkout_url=link)
@@ -234,6 +237,23 @@ class PayPalProvider:
             return ProviderPaymentState(status="failed", payment_ref=payment_id, provider_order_id=provider_order_id,
                                         failure_reason=f"PayPal declined the payment ({issue})")
         raise ProviderUnavailable(f"PayPal capture failed ({resp.status_code}: {issue})")
+
+    def lookup_payment(self, provider_order_id: str, provider_payment_id: str | None) -> ProviderPaymentState:
+        # GET only: fetch_payment_state() captures, which reconciliation must never do.
+        if provider_payment_id:
+            resp = self._request("GET", f"/v2/payments/captures/{provider_payment_id}")
+            if resp.status_code == 200:
+                return capture_to_state(resp.json(), provider_order_id)
+        resp = self._request("GET", f"/v2/checkout/orders/{provider_order_id}")
+        if resp.status_code != 200:
+            raise ProviderUnavailable(f"PayPal lookup failed ({resp.status_code})")
+        return order_to_state(resp.json())
+
+    def lookup_refund(self, provider_refund_id: str) -> ProviderRefundState:
+        resp = self._request("GET", f"/v2/payments/refunds/{provider_refund_id}")
+        if resp.status_code != 200:
+            raise ProviderUnavailable(f"PayPal refund lookup failed ({resp.status_code})")
+        return refund_to_state(resp.json())
 
     def cancel_checkout(self, provider_order_id: str) -> bool:
         # A PayPal order only moves money when *we* capture it, so abandoning it is enough.

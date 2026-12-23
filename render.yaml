@@ -9,7 +9,7 @@ services:
     region: virginia             # same region as the Neon database and the Vercel functions (iad1)
     rootDir: backend
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /api/health
+    healthCheckPath: /api/ping   # liveness without a DB query, so Neon can still scale to zero
     autoDeployTrigger: checksPass   # redeploy only after the CI workflow passes
     envVars:
       - key: ENVIRONMENT
@@ -18,7 +18,7 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
-      - key: FRONTEND_URL          # e.g. https://policydesk-app.vercel.app (checkout return URLs)
+      - key: FRONTEND_URL          # e.g. https://policydesk-app-omega.vercel.app (checkout return URLs)
         sync: false
       - key: CORS_ORIGINS          # same Vercel URL
         sync: false

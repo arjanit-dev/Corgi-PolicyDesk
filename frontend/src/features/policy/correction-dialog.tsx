@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Money } from "@/components/app/primitives";
 import { DatePicker } from "@/components/app/date-picker";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,8 +32,8 @@ function CorrectionDialogContent({ policy, coverage, open, onOpenChange }: {
   const [date, setDate] = useState(coverage.effective_date);
   const [annual, setAnnual] = useState(centsToInput(coverage.annual_premium_cents));
   const [reason, setReason] = useState("");
+  const [acknowledged, setAcknowledged] = useState(false);
   const idem = useRef(newIdempotencyKey());
-
 
   const annualCents = parseDollarsToCents(annual);
   const input = useDeferredValue({ date, annualCents });
@@ -54,6 +55,7 @@ function CorrectionDialogContent({ policy, coverage, open, onOpenChange }: {
       ...(p!.revised_annual_premium_cents !== coverage.annual_premium_cents ? { annual_premium_cents: p!.revised_annual_premium_cents } : {}),
       reason: reason.trim(),
       expected_version: p!.expected_version,
+      acknowledged_no_known_losses: p!.requires_loss_acknowledgment && acknowledged,
     }, idem.current),
     onSuccess: (updated) => {
       qc.setQueryData(["broker", "policy", policy.id], updated);
@@ -72,13 +74,15 @@ function CorrectionDialogContent({ policy, coverage, open, onOpenChange }: {
   });
 
   const reasonOk = reason.trim().length >= 3;
+  const ackOk = !p?.requires_loss_acknowledgment || acknowledged;
   return (
     <>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Correct {coverage.name}</DialogTitle>
           <DialogDescription>
-            Fix a recorded mistake. The original charge stays on the statement; only the difference is posted.
+            Fix a recorded mistake. The original charge stays on the statement; only the difference against the
+            current revision (#{coverage.revisions.length}) is posted.
           </DialogDescription>
         </DialogHeader>
 
@@ -135,9 +139,19 @@ function CorrectionDialogContent({ policy, coverage, open, onOpenChange }: {
             placeholder="e.g. Signed application shows cyber coverage was bound on Sep 16" />
         </div>
 
+        {p?.requires_loss_acknowledgment && (
+          <label htmlFor="corr-ack" className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-sm text-foreground">
+            <Checkbox id="corr-ack" checked={acknowledged} onCheckedChange={(v) => setAcknowledged(v === true)}
+              className="mt-0.5" data-testid="loss-acknowledgment" />
+            <span>
+              <span className="font-medium">Retroactive coverage.</span> {p.loss_acknowledgment_text}
+            </span>
+          </label>
+        )}
+
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={() => confirm.mutate()} disabled={!p || preview.isFetching || !reasonOk || confirm.isPending || unchanged} data-testid="confirm-correction">
+          <Button onClick={() => confirm.mutate()} disabled={!p || preview.isFetching || !reasonOk || !ackOk || confirm.isPending || unchanged} data-testid="confirm-correction">
             {confirm.isPending && <Loader2 className="animate-spin" />}
             Confirm correction{p && p.adjustment_cents !== 0 && <> · {formatCents(p.adjustment_cents, { signed: true })}</>}
           </Button>

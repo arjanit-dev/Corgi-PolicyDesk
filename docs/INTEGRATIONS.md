@@ -30,6 +30,7 @@ through one state machine (`services/payments.py::apply_payment_state`). The gua
 | Refund through the original provider | ✅ Verified | ✅ Verified |
 | Webhook signature verification | 🧪 Automated tests only | 🧪 Automated tests only |
 | Webhook delivery from the provider | ⚪ Not verified | ⚪ Not verified |
+| Read-only lookup for reconciliation (level 3) | 🧪 Automated tests (mocked provider) | 🧪 Automated tests only |
 
 **Real sandbox transactions, 2026-12-23**, initiated through the PolicyDesk UI:
 
@@ -145,6 +146,15 @@ stripe listen --forward-to localhost:8100/api/webhooks/stripe \
 docker compose up -d backend
 ```
 
+### Deployed webhook setup
+1. Stripe Dashboard (test mode) → **Developers → Webhooks → Add destination**.
+2. Events: the eight listed above. Destination type: **Webhook endpoint**.
+3. URL: `https://policydesk-api-gavz.onrender.com/api/webhooks/stripe`.
+4. Open the new destination, reveal the **Signing secret** (`whsec_…`) and set it as
+   `STRIPE_WEBHOOK_SECRET` on Render (Environment → Save, rebuild and deploy).
+5. Check: pay once on the live site. **Broker → Integration Log** shows an inbound
+   `checkout.session.completed` row, and Stripe shows the delivery as `200`.
+
 ### Test cards
 | Card | Result |
 |---|---|
@@ -177,7 +187,7 @@ server-side), `PAYMENT.CAPTURE.COMPLETED`, `PAYMENT.CAPTURE.PENDING`, `PAYMENT.C
 ### Webhook setup (requires a public HTTPS URL)
 1. Deploy the backend, or expose it temporarily with a tunnel such as `cloudflared` or `ngrok`.
 2. developer.paypal.com → Apps & Credentials → Sandbox → your app → **Add Webhook**.
-3. URL: `https://<backend-host>/api/webhooks/paypal`. Select the events listed above.
+3. URL: `https://<backend-host>/api/webhooks/paypal` (deployed: `https://policydesk-api-gavz.onrender.com/api/webhooks/paypal`). Select the events listed above.
 4. Copy the webhook **ID** into `PAYPAL_WEBHOOK_ID` and redeploy or recreate the backend.
 
 ### Sandbox accounts
@@ -202,7 +212,58 @@ Both accounts are created and shown at developer.paypal.com → Testing tools �
 
 ---
 
-## 6. Collecting evidence
+## 6. Integration log
+
+**Broker → Audit → Integration Log** (`GET /api/broker/integration-log`) lists every interaction with a
+payment provider. It is separate from the Activity Log: the Activity Log says *what a person did*; the
+Integration Log says *what PolicyDesk sent to, and received from, Stripe and PayPal*.
+
+| Direction | Operations |
+|---|---|
+| Outbound | `checkout.create`, `checkout.retrieve` (Stripe), `order.capture` (PayPal), `checkout.cancel`, `refund.create`, `reconcile.payment_lookup`, `reconcile.refund_lookup` |
+| Inbound | `webhook.<event type>`, and `webhook.rejected` for an invalid signature |
+
+**Each row records:** time, provider, direction, operation, status (succeeded / failed / pending /
+duplicate / ignored), provider result, policy, customer, amount and currency, external reference,
+provider event ID, related payment / refund ID, correlation ID (the request's `X-Request-ID`), attempt
+number, duration in milliseconds, and a sanitized error.
+
+**Filters:** provider, operation, status, policy number, customer, external reference, date range.
+**Summary:** total, succeeded, failed and pending operations, and the last successful provider
+interaction (simulated calls excluded).
+
+**How it is written** (D-33):
+- Provider calls go through `InstrumentedProvider`, a wrapper returned by `get_provider()`, so no
+  call site can forget to log.
+- Rows are written in their **own** database session, so a call made inside a transaction that later
+  rolls back (for example a provider error that returns 502) is still logged.
+- Errors pass through `sanitize()`: API keys (`sk_` / `rk_` / `pk_`), `whsec_` secrets, bearer tokens
+  and 13–19 digit numbers are replaced, and the text is capped at 300 characters. Request and response
+  bodies are never stored.
+- Rows created by migration 0003 from older payments, refunds and webhooks are labelled
+  **Reconstructed**; they carry no timings.
+
+## 7. Payment and refund failure recovery
+
+| Situation | What happens |
+|---|---|
+| Two "Pay" clicks, or two tabs | A partial unique index allows one pending payment per policy; the second request gets `409 payment_in_progress` |
+| Provider down when creating the checkout | The reserved payment is marked `failed` ("No money was taken"); the customer can retry. Nothing reaches the ledger |
+| Provider accepts but PolicyDesk times out creating the checkout | The customer never received the checkout URL, so they cannot pay it; the session or order expires unpaid. The next attempt is a new payment |
+| Customer pays, then closes the browser before the redirect | The webhook confirms it; otherwise **Check status** (customer or broker) asks the provider directly |
+| Webhook arrives before the redirect, or after | Both paths call the same idempotent state machine under a row lock. The second one finds `succeeded` and does nothing |
+| The same webhook delivered twice | `(provider, external_event_id)` is unique; the duplicate is recorded as `duplicate` and has no effect |
+| Events out of order (e.g. "expired" after "completed") | `succeeded` is terminal; a later failure / expiry is ignored |
+| Provider confirms payment, but the database commit fails | The payment stays `pending`. The next webhook retry or Check status replays the provider state. PayPal capture uses `PayPal-Request-Id: capture-{payment_id}`, so it is never captured twice |
+| Amount or currency differs from what was reserved | The payment is not marked paid; it is flagged `payment_mismatch` for review |
+| Payment pending for a long time | Stripe Checkout Sessions expire after 24 hours (`checkout.session.expired` → `canceled`); brokers see pending payments under *Policies requiring attention* and on the Reconciliation page |
+| Provider down when refunding | The refund stays `pending` with the reason; **Retry** re-sends with the same idempotency key (`refund-{refund_id}`), so the provider pays out once at most |
+| Refund succeeds at the provider, but the local update fails | The refund stays `pending`; Retry returns the existing provider refund (same idempotency key), and level-3 reconciliation reports the mismatch until it is resolved |
+
+**Rule:** money is only ever marked as received or returned after a server-side answer from the
+provider. A browser redirect alone never changes a balance.
+
+## 8. Collecting evidence
 
 The submission asks for sandbox evidence. Collect it like this, and **redact before sharing**.
 
@@ -236,6 +297,6 @@ The submission asks for sandbox evidence. Collect it like this, and **redact bef
 - Keep amounts, statuses, timestamps and event types visible: they are the evidence.
 
 ### Where to store it
-- **Raw screenshots:** `evidence/raw/`, git-ignored because it may contain unredacted data.
+- **Raw screenshots:** keep them outside the repository, because they may contain unredacted data.
 - **Reviewed copies:** `evidence/stripe/`, `evidence/paypal/` and `evidence/` itself, committed only after
   checking that nothing but sandbox data and fictional customers is visible.

@@ -1,0 +1,8 @@
+
+Running 4 tests using 1 worker
+  ✓  1 [chromium] › tests/e2e/interview-scenario.spec.ts:11:1 › seven-day correction, customer payment, cancellation and refund (4.1s)
+  ✓  2 [chromium] › tests/e2e/new-business.spec.ts:7:1 › create customer, issue policy, pay, add coverage, pay again (5.2s)
+  ✓  3 [chromium] › tests/e2e/session.spec.ts:5:1 › invalid session cookie lands on the login page (238ms)
+  ✓  4 [chromium] › tests/e2e/session.spec.ts:15:1 › a demo reset keeps an open broker session working (1.9s)
+
+  4 passed (14.8s)

@@ -206,7 +206,8 @@ def actor_display(label: str, user: User | None) -> str:
 def audit_view(a: AuditLog, users: dict[uuid.UUID, User] | None = None) -> dict:
     user = (users or {}).get(a.actor_user_id) if a.actor_user_id else None
     return {
-        "id": str(a.id), "actor": a.actor_label, "actor_name": actor_display(a.actor_label, user), "action": a.action, "entity_type": a.entity_type,
+        "id": str(a.id), "actor": a.actor_label, "actor_name": actor_display(a.actor_label, user), "action": a.action,
+        "entity_type": a.entity_type,
         "entity_id": a.entity_id, "policy_id": str(a.policy_id) if a.policy_id else None, "details": a.details,
         "request_id": a.request_id, "created_at": a.created_at.isoformat(),
     }
@@ -217,7 +218,9 @@ def audit_view(a: AuditLog, users: dict[uuid.UUID, User] | None = None) -> dict:
 
 METRIC_DEFINITIONS = {
     "active_policies": "Policies not cancelled whose term includes today (start ≤ today < end).",
-    "net_written_premium_cents": "Total charges plus debit adjustments, minus credit adjustments and cancellation credits, across all policies.",
+    "net_written_premium_cents": (
+        "Total charges plus debit adjustments, minus credit adjustments and cancellation credits, across all policies."
+    ),
     "payments_collected_cents": "Total of all successful payments. Pending and failed payments are not included.",
     "outstanding_cents": "Total of all policies with a positive balance (what customers still owe).",
     "customer_credits_cents": "Total of all policies with a negative balance (credits owed back to customers, not yet refunded).",
@@ -236,7 +239,9 @@ def broker_overview(db: Session) -> dict:
     outstanding = sum(b for b in balances.values() if b > 0)
     credits = -sum(b for b in balances.values() if b < 0)
 
-    recent_entries = db.execute(select(LedgerEntry).order_by(LedgerEntry.recorded_at.desc(), LedgerEntry.seq.desc()).limit(8)).scalars().all()
+    recent_entries = db.execute(
+        select(LedgerEntry).order_by(LedgerEntry.recorded_at.desc(), LedgerEntry.seq.desc()).limit(8)
+    ).scalars().all()
     policy_numbers = {p.id: (p.policy_number, p.customer_id) for p in policies}
     customer_names = dict(db.execute(select(Customer.id, Customer.legal_name)).all())
     recent_tx = []

@@ -113,7 +113,7 @@ def create_payment(
     except IntegrityError:
         # A concurrent request won the race for the single pending-payment slot.
         db.rollback()
-        raise Conflict("A payment for this policy is already in progress.", code="payment_in_progress")
+        raise Conflict("A payment for this policy is already in progress.", code="payment_in_progress") from None
 
     # --- step 2: create the hosted checkout (network call, outside the DB lock) ----------
     customer = db.get(Customer, policy.customer_id)
@@ -296,7 +296,9 @@ def confirm_payment(db: Session, actor: Actor, payment_id: uuid.UUID, *, source:
         db.commit()
     except PaymentMismatch:
         db.commit()  # keep the mismatch note + audit
-        raise BusinessRuleError("The payment could not be verified and was flagged for review", code="payment_mismatch")
+        raise BusinessRuleError(
+            "The payment could not be verified and was flagged for review", code="payment_mismatch"
+        ) from None
     db.refresh(payment)
     return payment
 

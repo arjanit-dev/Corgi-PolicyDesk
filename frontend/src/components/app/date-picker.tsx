@@ -39,9 +39,9 @@ export function parseDate(text: string): string | null {
 const isoToLocal = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 const localToIso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-export function DatePicker({ id, value, onChange, min, max, invalid, className, ...rest }: {
+export function DatePicker({ id, value, onChange, min, max, invalid, className, placeholder = "Sep 16, 2026", ...rest }: {
   id: string; value: string; onChange: (iso: string) => void; min?: string; max?: string; invalid?: boolean;
-  className?: string; "data-testid"?: string;
+  className?: string; placeholder?: string; "data-testid"?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -57,7 +57,7 @@ export function DatePicker({ id, value, onChange, min, max, invalid, className, 
           data-testid={rest["data-testid"]}
           inputMode="numeric"
           autoComplete="off"
-          placeholder="Sep 16, 2026"
+          placeholder={placeholder}
           value={shown}
           aria-invalid={invalid || outOfRange || undefined}
           onFocus={() => { setFocused(true); setText(value ? formatDate(value) : ""); }}

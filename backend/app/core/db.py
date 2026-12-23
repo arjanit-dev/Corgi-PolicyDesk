@@ -13,7 +13,10 @@ class Base(DeclarativeBase):
 
 
 def _make_engine(url: str):
-    return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5)
+    # pre_ping replaces connections the server closed (Neon drops them when it scales to zero);
+    # recycle keeps connections younger than Neon's idle timeout; connect_timeout bounds a cold start.
+    return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_recycle=300,
+                         connect_args={"connect_timeout": 15})
 
 
 engine = _make_engine(get_settings().database_url)

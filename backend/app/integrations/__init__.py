@@ -35,8 +35,11 @@ def available_providers() -> list[dict]:
 
 
 def get_provider(name: str) -> PaymentProvider:
+    """The configured provider, wrapped so every outbound call is written to the integration log."""
+    from app.services.integration_log import InstrumentedProvider
+
     if name in _overrides:
-        return _overrides[name]
+        return InstrumentedProvider(_overrides[name])  # type: ignore[return-value]
     if name in _cache:
         return _cache[name]
     s = get_settings()
@@ -48,5 +51,5 @@ def get_provider(name: str) -> PaymentProvider:
         provider = SimulatedProvider(s.frontend_url)
     else:
         raise BusinessRuleError(f"Payment provider '{name}' is not configured", code="provider_not_configured")
-    _cache[name] = provider
-    return provider
+    _cache[name] = InstrumentedProvider(provider)  # type: ignore[assignment]
+    return _cache[name]

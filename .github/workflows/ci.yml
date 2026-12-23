@@ -1,18 +1,26 @@
 name: CI
 
+# Every push to main and every pull request runs three independent jobs. Render deploys the API only
+# when all of them pass for the commit (render.yaml: autoDeployTrigger: checksPass).
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded pull-request runs are cancelled; runs on main always finish, because a deploy waits on them.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
-    name: Backend (pytest)
+    name: Backend (lint, tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16-alpine
@@ -38,11 +46,52 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
+      - run: ruff check .
       - run: pytest -q
+
+  backend-image:
+    name: Backend image (build, migrate, seed, start)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: policydesk
+          POSTGRES_PASSWORD: policydesk
+          POSTGRES_DB: policydesk
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U policydesk"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      # The same Dockerfile Render builds. Starting it runs `alembic upgrade head` on an empty database
+      # and the demo seed, exactly like the first production start.
+      - run: docker build -t policydesk-api backend
+      - name: Start the container against an empty database
+        run: |
+          docker run -d --name api --network host \
+            -e ENVIRONMENT=production -e JWT_SECRET=ci-only-not-a-secret \
+            -e DATABASE_URL=postgresql://policydesk:policydesk@localhost:5432/policydesk \
+            -e FRONTEND_URL=http://localhost:3000 -e CORS_ORIGINS=http://localhost:3000 \
+            -e SEED_DEMO_DATA=true -e ENABLE_SIMULATED_PAYMENTS=true -e PORT=8000 \
+            policydesk-api
+          for _ in $(seq 1 60); do curl -fsS http://localhost:8000/api/ping && exit 0; sleep 2; done
+          exit 1
+      - name: Smoke test (database, seed, login)
+        run: |
+          curl -fsS http://localhost:8000/api/health
+          curl -fsS -X POST http://localhost:8000/api/auth/login -H 'content-type: application/json' \
+            -d '{"email":"broker@policydesk.example","password":"Broker!Demo2026"}' -o /dev/null
+      - name: Container log
+        if: always()
+        run: docker logs api
 
   frontend:
     name: Frontend (types, lint, build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend

@@ -15,6 +15,7 @@ from .base import (
     InvalidWebhook,
     ProviderPaymentState,
     ProviderRefundState,
+    ProviderUnavailable,
     RefundRequest,
     WebhookNotification,
 )
@@ -36,6 +37,12 @@ class SimulatedProvider:
     def fetch_payment_state(self, provider_order_id: str, payment_id: str) -> ProviderPaymentState:
         # The outcome is decided explicitly through the simulate endpoint.
         return ProviderPaymentState(status="pending", payment_ref=payment_id, provider_order_id=provider_order_id)
+
+    def lookup_payment(self, provider_order_id: str, provider_payment_id: str | None) -> ProviderPaymentState:
+        raise ProviderUnavailable("Simulated payments have no external provider record")
+
+    def lookup_refund(self, provider_refund_id: str) -> ProviderRefundState:
+        raise ProviderUnavailable("Simulated refunds have no external provider record")
 
     def cancel_checkout(self, provider_order_id: str) -> bool:
         return True

@@ -26,10 +26,16 @@ type Values = z.infer<typeof schema>;
  * DEMO_BROKER_PASSWORD / DEMO_CUSTOMER_PASSWORD (README); they only unlock seeded sandbox data.
  */
 const DEMO = [
-  { role: "Broker", name: "Avery Brooks", icon: Briefcase, email: "broker@policydesk.example", password: "Broker!Demo2026" },
-  { role: "Policyholder", name: "Maya Chen", icon: Store, email: "maya.chen@juniperlane.example", password: "Customer!Demo2026" },
-  { role: "Policyholder", name: "Grace Whitfield", icon: Store, email: "grace@harborpointmarine.example", password: "Customer!Demo2026" },
-  { role: "Policyholder", name: "Elena Vasquez", icon: Store, email: "elena@bluebirdroasters.example", password: "Customer!Demo2026" },
+  { role: "Broker", name: "Avery Brooks", icon: Briefcase, email: "broker@policydesk.example", password: "Broker!Demo2026",
+    purpose: "Policies, corrections, cancellations and refunds" },
+  { role: "Broker", name: "Jordan Reyes", icon: Briefcase, email: "jordan@policydesk.example", password: "Broker!Demo2026",
+    purpose: "Second broker: shows who made each correction" },
+  { role: "Policyholder", name: "Maya Chen", icon: Store, email: "maya.chen@juniperlane.example", password: "Customer!Demo2026",
+    purpose: "Fully paid, ready for the live $14 correction" },
+  { role: "Policyholder", name: "Grace Whitfield", icon: Store, email: "grace@harborpointmarine.example", password: "Customer!Demo2026",
+    purpose: "Balance due: pay with Stripe or PayPal" },
+  { role: "Policyholder", name: "Elena Vasquez", icon: Store, email: "elena@bluebirdroasters.example", password: "Customer!Demo2026",
+    purpose: "Card payment failed, full premium still due" },
 ] as const;
 
 const SLIDES = [
@@ -72,6 +78,15 @@ function LoginForm() {
 
   const { errors, isSubmitting } = form.formState;
   const busy = isSubmitting || demoBusy !== null;
+  // The hosted API sleeps when idle; after a few seconds tell the user why sign-in is slow.
+  const [slowSince, setSlowSince] = useState<number | null>(null);
+  useEffect(() => {
+    if (!busy) return;
+    const started = Date.now();
+    const id = window.setTimeout(() => setSlowSince(started), 4000);
+    return () => window.clearTimeout(id);
+  }, [busy]);
+  const slow = busy && slowSince !== null;
   return (
     <>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -94,6 +109,12 @@ function LoginForm() {
           </div>
           {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
         </div>
+        {slow && !error && (
+          <p role="status" className="flex items-start gap-2 rounded-xl border border-brand/20 bg-brand-soft/40 px-3 py-2 text-xs text-foreground">
+            <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-brand" />
+            Waking up the server. The free hosting tier sleeps after 15 idle minutes, so the first sign-in can take up to a minute.
+          </p>
+        )}
         {error && <p role="alert" className="rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
         <Button type="submit" disabled={busy}
           className="h-10 w-full rounded-[14px] bg-brand text-sm font-semibold text-brand-foreground shadow-lg shadow-brand/25 hover:bg-brand/90">
@@ -113,13 +134,16 @@ function LoginForm() {
             disabled={busy}
             onClick={() => signInAsDemo(d)}
             aria-label={`Sign in as ${d.name}, ${d.role}`}
-            className="group flex h-12 w-full items-center gap-3 rounded-[14px] border bg-card px-3 text-left text-sm shadow-xs transition hover:border-brand/40 hover:bg-brand-soft/30 disabled:opacity-60"
+            className="group flex min-h-12 w-full items-center gap-3 py-2 rounded-[14px] border bg-card px-3 text-left text-sm shadow-xs transition hover:border-brand/40 hover:bg-brand-soft/30 disabled:opacity-60"
           >
             <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
               d.role === "Broker" ? "bg-foreground text-background" : "bg-brand-soft text-brand")}>
               {demoBusy === d.email ? <Loader2 className="size-4 animate-spin" /> : d.name.split(" ").map((p) => p[0]).join("")}
             </span>
-            <span className="flex-1 truncate font-medium text-foreground">{d.name}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-foreground">{d.name}</span>
+              <span className="block truncate text-xs text-muted-foreground">{d.purpose}</span>
+            </span>
             <span className="flex items-center gap-1 text-xs text-muted-foreground"><d.icon className="size-3.5" /> {d.role}</span>
           </button>
         ))}

@@ -1,0 +1,72 @@
+{
+  "checked_at": "2026-12-23T22:19:33.270528+00:00",
+  "status": "reconciled",
+  "totals": {
+    "charges_cents": 2368050,
+    "debit_adjustments_cents": 2100,
+    "credit_adjustments_cents": 1900,
+    "cancellation_credits_cents": 276000,
+    "payments_cents": 1716000,
+    "refunds_cents": 276000,
+    "net_written_premium_cents": 2092250,
+    "ledger_balance_cents": 652250,
+    "succeeded_payments_cents": 1716000,
+    "succeeded_refunds_cents": 276000,
+    "pending_payments_cents": 182500,
+    "pending_refunds_cents": 0,
+    "policies": 7,
+    "ledger_entries": 25,
+    "policies_with_discrepancies": 0
+  },
+  "policies": [
+    {
+      "policy_number": "PD-2026-001006",
+      "status": "reconciled",
+      "balance_cents": 146000,
+      "net_written_premium_cents": 146000,
+      "discrepancies": 0
+    },
+    {
+      "policy_number": "PD-2026-001004",
+      "status": "reconciled",
+      "balance_cents": 182500,
+      "net_written_premium_cents": 182500,
+      "discrepancies": 0
+    },
+    {
+      "policy_number": "PD-2026-001003",
+      "status": "reconciled",
+      "balance_cents": 324750,
+      "net_written_premium_cents": 474750,
+      "discrepancies": 0
+    },
+    {
+      "policy_number": "PD-2026-001007",
+      "status": "reconciled",
+      "balance_cents": 0,
+      "net_written_premium_cents": 375400,
+      "discrepancies": 0
+    },
+    {
+      "policy_number": "PD-2026-001002",
+      "status": "reconciled",
+      "balance_cents": -1000,
+      "net_written_premium_cents": 257100,
+      "discrepancies": 0
+    },
+    {
+      "policy_number": "PD-2026-001005",
+      "status": "reconciled",
+      "balance_cents": 0,
+      "net_written_premium_cents": 271500,
+      "discrepancies": 0
+    },
+    {
+      "policy_number": "PD-2026-001001",
+      "status": "reconciled",
+      "balance_cents": 0,
+      "net_written_premium_cents": 385000,
+      "discrepancies": 0
+    }
+  ]
+}

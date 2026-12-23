@@ -31,7 +31,7 @@ from app.finance import (
     period_premium,
 )
 from app.finance.premium import validate_coverage_effective_date, validate_policy_term
-from app.finance.refunds import RefundablePayment
+from app.finance.refunds import RefundablePayment, allocate_refund
 from app.models import Coverage, CoverageRevision, Customer, InsuranceProduct, Payment, Policy, Refund
 
 from .common import (
@@ -283,6 +283,15 @@ def _correction(db: Session, policy: Policy, coverage: Coverage, effective_date:
     return calculate_correction(original, revised, position)
 
 
+#: Shown to the broker and stored with the revision when coverage is extended backwards.
+LOSS_ACKNOWLEDGMENT = ("I confirm that the required checks for known losses during the additional "
+                       "coverage period have been completed.")
+
+
+def _extends_backwards(coverage: Coverage, effective_date: date) -> bool:
+    return effective_date < coverage.current_revision.effective_date
+
+
 def preview_correction(db: Session, *, policy_id: uuid.UUID, coverage_id: uuid.UUID, effective_date: date,
                        annual_premium_cents: int | None = None) -> dict:
     policy = load_policy(db, policy_id)
@@ -299,6 +308,9 @@ def preview_correction(db: Session, *, policy_id: uuid.UUID, coverage_id: uuid.U
         "balance_before_cents": summary.balance,
         "balance_after_cents": summary.balance + result.adjustment_cents,
         "explanation": result.explanation(coverage.name),
+        "current_revision_number": coverage.current_revision.revision_number,
+        "requires_loss_acknowledgment": _extends_backwards(coverage, effective_date),
+        "loss_acknowledgment_text": LOSS_ACKNOWLEDGMENT,
     }
 
 
@@ -312,6 +324,7 @@ def apply_correction(
     reason: str,
     annual_premium_cents: int | None = None,
     expected_version: int | None = None,
+    acknowledged_no_known_losses: bool = False,
     idempotency_key: str | None = None,
     now: datetime | None = None,
 ) -> Policy:
@@ -325,9 +338,17 @@ def apply_correction(
     _require_active(policy)
     _check_version(policy, expected_version)
     coverage = _coverage(policy, coverage_id)
+    retroactive = _extends_backwards(coverage, effective_date)
+    if retroactive and not acknowledged_no_known_losses:
+        raise BusinessRuleError(
+            "Moving the effective date earlier extends coverage backwards. Confirm the known-loss check first.",
+            code="loss_acknowledgment_required",
+        )
     result = _correction(db, policy, coverage, effective_date, annual_premium_cents)
     current = coverage.current_revision
     explanation = result.explanation(coverage.name)
+    ack = {"loss_acknowledgment": LOSS_ACKNOWLEDGMENT} if retroactive else {}
+    balance_before = policy_summary(db, policy.id).balance
 
     event = add_event(
         db, policy=policy, event_type="coverage_corrected", actor=actor, effective_date=effective_date,
@@ -341,8 +362,10 @@ def apply_correction(
         change_type="correction", effective_date=result.revised.effective_date, end_date=result.revised.end_date,
         annual_premium_cents=result.revised.annual_premium_cents, covered_days=result.revised.days,
         premium_cents=result.revised_calc.premium_cents,
-        calculation={**result.as_dict(), "explanation": explanation}, reason=reason.strip(),
-        created_by=actor.user_id, created_at=now,
+        calculation={**result.as_dict(), "explanation": explanation, "previous_revision_id": str(current.id),
+                     "balance_before_cents": balance_before,
+                     "balance_after_cents": balance_before + result.adjustment_cents, **ack},
+        reason=reason.strip(), created_by=actor.user_id, created_at=now,
     )
     db.add(revision)
     db.flush()
@@ -362,7 +385,11 @@ def apply_correction(
         policy.start_date = effective_date
     bump_version(policy)
     audit(db, actor=actor, action="coverage.corrected", entity_type="coverage", entity_id=coverage.id,
-          policy_id=policy.id, details={**result.as_dict(), "reason": reason.strip()}, at=now)
+          policy_id=policy.id, details={**result.as_dict(), "reason": reason.strip(),
+                                        "revision_number": revision.revision_number,
+                                        "balance_before_cents": balance_before,
+                                        "balance_after_cents": balance_before + result.adjustment_cents, **ack},
+          at=now)
     db.flush()
     return load_policy(db, policy.id)
 
@@ -420,10 +447,22 @@ def preview_cancellation(db: Session, *, policy_id: uuid.UUID, cancellation_date
     _require_active(policy)
     result = _cancellation(db, policy, cancellation_date)
     pending = _pending_payment_count(db, policy.id)
+    payments, _ = refundable_payments(db, policy.id)
+    by_id = {p.payment_id: p for p in payments}
+    allocation = (allocate_refund(result.refund.refundable_cents, payments)
+                  if result.refund.refundable_cents > 0 else [])
     return {
         "policy_id": str(policy.id),
         "expected_version": policy.lock_version,
         **result.as_dict(),
+        # Where an automatic refund would go: newest successful payment first, original provider.
+        "refund_allocation": [
+            {"payment_id": a.payment_id, "provider": a.provider, "amount_cents": a.amount_cents,
+             "payment_amount_cents": by_id[a.payment_id].amount_cents,
+             "already_refunded_cents": by_id[a.payment_id].refunded_cents,
+             "paid_at": by_id[a.payment_id].succeeded_at.isoformat() if by_id[a.payment_id].succeeded_at else None}
+            for a in allocation
+        ],
         "pending_payments": pending,
         "warnings": (["A payment is still in progress. If it completes after cancellation it will "
                       "appear as a credit that can be refunded."] if pending else []),

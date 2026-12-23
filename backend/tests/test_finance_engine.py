@@ -1,6 +1,6 @@
 """Unit tests for the pure financial engine (no database)."""
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -228,7 +228,7 @@ def test_ledger_rejects_wrong_signs_and_zero_amounts():
 
 # ---------------------------------------------------------------- cancellation & refunds
 
-T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _payment(pid: str, amount: int, refunded: int = 0, month: int = 1, provider: str = "stripe"):

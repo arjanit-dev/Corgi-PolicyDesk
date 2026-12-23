@@ -31,8 +31,18 @@ test("seven-day correction, customer payment, cancellation and refund", async ({
   await expect(page.getByTestId("adjustment")).toHaveText("+$14.00");
 
   await page.locator("#corr-reason").fill("Broker found the signed endorsement: coverage bound Sep 16");
+  // Moving coverage earlier is retroactive: the broker must confirm the known-loss check first.
+  await expect(page.getByTestId("confirm-correction")).toBeDisabled();
+  await page.getByTestId("loss-acknowledgment").click();
   await page.getByTestId("confirm-correction").click();
   await expect(page.getByTestId("policy-balance")).toHaveText("$14.00");
+
+  // Revision history shows the +$14.00 difference; the policy still reconciles.
+  await page.getByTestId("coverage-cyber_liability").getByRole("button", { name: "Show revision history" }).click();
+  await expect(page.getByTestId("revision-cyber_liability-2")).toContainText("+$14.00");
+  await page.getByTestId("tab-reconciliation").click();
+  await expect(page.getByTestId("reconciliation")).toContainText("Reconciled");
+  await expect(page.getByTestId("reconciliation")).not.toContainText("Discrepancy detected");
 
   // The original $200 charge is preserved; the correction is a separate line.
   await page.getByRole("tab", { name: "Statement" }).click();
@@ -61,6 +71,8 @@ test("seven-day correction, customer payment, cancellation and refund", async ({
   await page.locator("#cancel-date").fill("2026-12-01");
   // 31 unearned days: base $3,650 × 31/365 = $310.00, cyber $730 × 31/365 = $62.00.
   await expect(page.getByTestId("refund-due")).toHaveText("$372.00");
+  // The preview shows which payments the refund goes back to (newest first).
+  await expect(page.getByTestId("refund-allocation")).toContainText("$158.00");
   await page.locator("#cancel-reason").fill("Insured closed the second location");
   await page.getByTestId("confirm-cancel").click();
   await expect(page.getByText("Cancelled").first()).toBeVisible();
@@ -75,4 +87,12 @@ test("seven-day correction, customer payment, cancellation and refund", async ({
   await expect(refunds.nth(1)).toContainText("+$200.00");
   await expect(refunds.nth(2)).toContainText("+$158.00");
   await expect(page.getByTestId("statement-balance")).toContainText("$0.00");
+
+  // Audit pages: the whole book reconciles and every provider call is in the integration log.
+  await page.goto("/broker/reconciliation");
+  await expect(page.getByRole("link", { name: "PD-2026-001001" })).toBeVisible();
+  await expect(page.getByText("Discrepancy detected")).toHaveCount(0);
+  await page.goto("/broker/integrations");
+  await expect(page.getByTestId("integration-log")).toContainText("Create refund");
+  await expect(page.getByTestId("integration-log")).toContainText("PD-2026-001001");
 });

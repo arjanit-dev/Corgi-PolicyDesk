@@ -10,32 +10,35 @@ Payment providers (Stripe, PayPal) are reached only from the backend.
 ## 1. System overview
 
 ```mermaid
-flowchart LR
+flowchart TD
     subgraph Browser
-        UI["React UI<br/>(broker + policyholder)"]
+        UI["React UI (broker + policyholder)"]
     end
 
-    subgraph Next["Next.js 16 (frontend/)"]
+    subgraph Next["Next.js 16 (frontend/) · Vercel iad1"]
         Pages["App Router pages"]
-        Proxy["proxy.ts<br/>role-based redirects"]
-        BFF["/api/backend/*<br/>BFF route handler"]
-        Auth["/api/auth/login · logout<br/>sets httpOnly cookie"]
+        Proxy["proxy.ts · role-based redirects"]
+        BFF["/api/backend/* · BFF route handler"]
+        Auth["/api/auth/login · logout · sets httpOnly cookie"]
+        Wake["/api/wake · cold-start warm-up"]
     end
 
-    subgraph API["FastAPI (backend/)"]
-        Routers["api/<br/>auth · broker · portal · webhooks"]
-        Services["services/<br/>policies · payments · refunds · webhooks · views"]
-        Finance["finance/<br/>pure calculation engine"]
-        Integrations["integrations/<br/>Stripe · PayPal · Simulated"]
+    subgraph API["FastAPI (backend/) · Render Virginia"]
+        Routers["api/ · auth · broker · portal · webhooks"]
+        Services["services/ · policies · payments · refunds · webhooks · views · reconciliation · integration_log"]
+        Finance["finance/ · pure calculation engine"]
+        Integrations["integrations/ · Stripe · PayPal · Simulated"]
     end
 
-    DB[("PostgreSQL 16<br/>append-only ledger")]
-    Stripe["Stripe<br/>(test mode)"]
-    PayPal["PayPal<br/>(sandbox)"]
+    DB[("PostgreSQL 16 · Neon us-east-1 · append-only ledger")]
+    Stripe["Stripe (test mode)"]
+    PayPal["PayPal (sandbox)"]
 
     UI --> Pages
-    UI -- "fetch /api/backend/*<br/>(cookie)" --> BFF
+    UI -- "fetch /api/backend/* (cookie)" --> BFF
     UI -- "credentials" --> Auth
+    UI -. "once per tab" .-> Wake
+    Wake -- "GET /api/health" --> Routers
     Proxy -.-> Pages
     BFF -- "Bearer JWT" --> Routers
     Auth -- "POST /api/auth/login" --> Routers
@@ -107,6 +110,7 @@ erDiagram
 | `refunds` | Refunds against a specific payment | unique provider refund id, `idempotency_key` unique |
 | `webhook_events` | Every verified provider event, deduplicated | `(provider, external_event_id)` unique |
 | `audit_logs` | Who did what, when, with which request id | indexed by entity, policy and time |
+| `integration_events` | Every outbound provider call and inbound webhook: operation, status, reference, timing, attempt, correlation id, sanitized error | no foreign keys (written in its own transaction, D-33); indexed by time, payment, refund and policy |
 
 ### Effective time vs recorded time
 - **Effective dates:** `ledger_entries.effective_date`, `policy_events.effective_date` and
@@ -136,7 +140,7 @@ sequenceDiagram
     participant F as finance/
     participant D as PostgreSQL
 
-    B->>N: POST /api/backend/broker/policies/{id}/coverages/{cid}/corrections<br/>cookie pd_session, Idempotency-Key
+    B->>N: POST /api/backend/broker/policies/{id}/coverages/{cid}/corrections · cookie pd_session, Idempotency-Key
     N->>N: path in allow-list?
     N->>A: same request + Authorization: Bearer <JWT>
     A->>A: verify JWT signature, issuer, expiry
@@ -198,6 +202,30 @@ sequenceDiagram
     A->>D: pending → succeeded · INSERT ledger payment entry (unique per payment) · event · audit
 ```
 
+The same flow as a decision chart. Whichever of the redirect, the webhook or "Check status" arrives
+first does the work; the others find the payment already settled:
+
+```mermaid
+flowchart TD
+    Start["Customer clicks Pay"] --> Slot{"Another payment pending on this policy?"}
+    Slot -- "yes" --> R409["409 payment_in_progress"]
+    Slot -- "no" --> Reserve["INSERT payment (pending) · COMMIT"]
+    Reserve --> Create{"Provider creates checkout / order?"}
+    Create -- "outage" --> Failed1["payment → failed, 'No money was taken'"]
+    Create -- "ok" --> Hosted["Customer pays on the provider's page"]
+    Hosted --> Signal["Redirect, webhook or Check status"]
+    Signal --> Ask["Backend asks the provider (never trusts the redirect)"]
+    Ask --> Lock["Lock policy → lock payment"]
+    Lock --> Settled{"Already succeeded?"}
+    Settled -- "yes" --> Noop["No-op (duplicate / out of order)"]
+    Settled -- "no" --> Match{"Amount, currency and payment reference match?"}
+    Match -- "no" --> Flag["Flag payment_mismatch, not credited"]
+    Match -- "yes" --> State{"Provider state"}
+    State -- "succeeded" --> Post["payment → succeeded, one ledger entry (−amount)"]
+    State -- "failed / expired / canceled" --> Failed2["payment → failed / canceled · no ledger entry"]
+    State -- "pending" --> Wait["Stay pending, no ledger entry"]
+```
+
 The payment state machine is `services/payments.py::apply_payment_state`. Redirect confirmation,
 webhooks, the broker's "Check status" and the simulated provider all go through it.
 
@@ -239,6 +267,33 @@ webhooks, the broker's "Check status" and the simulated provider all go through 
 
 The formulas are in [FINANCIAL_LOGIC.md](FINANCIAL_LOGIC.md).
 
+### A correction, step by step
+
+```mermaid
+flowchart TD
+    Open["Broker opens Correct on a coverage"] --> Pick["Picks a new effective date (and optionally a new annual rate)"]
+    Pick --> Preview["POST …/corrections/preview · server calculates, writes nothing"]
+    Preview --> Show["Shows days, premium, adjustment, balance after, formula, expected_version"]
+    Show --> Change{"Another date?"}
+    Change -- "yes" --> Pick
+    Change -- "no" --> Earlier{"Start moved earlier?"}
+    Earlier -- "yes" --> Ack["Known-loss confirmation required"]
+    Earlier -- "no" --> Reason
+    Ack --> Reason["Reason (required) → Confirm, Idempotency-Key + expected_version"]
+    Reason --> LockP["Lock policy row"]
+    LockP --> Fresh{"lock_version still = expected_version?"}
+    Fresh -- "no" --> Stale["409 stale_preview, refresh the preview"]
+    Fresh -- "yes" --> Calc["adjustment = revised premium − premium already recognised"]
+    Calc --> Rev["Append revision n+1 (previous revision, balances, actor, reason)"]
+    Rev --> Zero{"adjustment = 0?"}
+    Zero -- "yes" --> NoEntry["No ledger entry, nothing to pay"]
+    Zero -- "> 0" --> Debit["debit_adjustment, references the original charge"]
+    Zero -- "< 0" --> Credit["credit_adjustment, references the original charge"]
+    NoEntry --> Audit["Event + audit · lock_version + 1 · COMMIT"]
+    Debit --> Audit
+    Credit --> Audit
+```
+
 ## 6. Concurrency model
 
 - **Pessimistic locking:** every mutation of a policy's money takes `SELECT ... FOR UPDATE` on the
@@ -261,6 +316,12 @@ The formulas are in [FINANCIAL_LOGIC.md](FINANCIAL_LOGIC.md).
 - **Error envelope:** errors use one shape, `{"error": {"code", "message", "details"}}`. Business-rule
   violations return 422, conflicts 409, missing or foreign resources 404, provider outages 502/503.
   Unexpected exceptions return a generic 500 without stack traces.
+- **Integration log:** provider calls go through `InstrumentedProvider`, which records each call in
+  `integration_events` with its duration and the request id as correlation id, in a separate
+  transaction so failures are kept even when the request rolls back.
+- **Reconciliation:** `services/reconciliation.py` recomputes balances from raw rows and compares them
+  with payment records and, on request, with Stripe / PayPal. It is read-only
+  ([FINANCIAL_LOGIC.md §14](FINANCIAL_LOGIC.md#14-reconciliation)).
 - **Health check:** `/api/health` checks the database and reports the enabled providers.
   `/docs` (OpenAPI) is disabled in production.
 

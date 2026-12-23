@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, or_, select
@@ -25,8 +26,10 @@ from app.schemas import (
     PortalAccessIn,
     RefundIn,
 )
+from app.services import integration_log as integration_log_svc
 from app.services import payments as payment_svc
 from app.services import policies as policy_svc
+from app.services import reconciliation as reconciliation_svc
 from app.services import refunds as refund_svc
 from app.services.common import Actor, audit, find_event_by_key
 from app.services.views import (
@@ -56,7 +59,7 @@ def _commit_idempotent(db: Session, key: str, action: Callable[[], Policy]) -> P
         db.rollback()
         existing = find_event_by_key(db, key)
         if existing is None:
-            raise Conflict("The request conflicted with a concurrent change. Please retry.")
+            raise Conflict("The request conflicted with a concurrent change. Please retry.") from None
         return policy_svc.load_policy(db, existing.policy_id)
 
 
@@ -257,7 +260,8 @@ def apply_correction(policy_id: str, coverage_id: str, body: CorrectionIn, actor
     policy = _commit_idempotent(db, k, lambda: policy_svc.apply_correction(
         db, actor, policy_id=parse_uuid(policy_id, "policy"), coverage_id=parse_uuid(coverage_id, "coverage"),
         effective_date=body.effective_date, annual_premium_cents=body.annual_premium_cents, reason=body.reason,
-        expected_version=body.expected_version, idempotency_key=k,
+        expected_version=body.expected_version, acknowledged_no_known_losses=body.acknowledged_no_known_losses,
+        idempotency_key=k,
     ))
     return policy_detail(db, policy, for_customer=False)
 
@@ -376,6 +380,46 @@ def retry_refund(refund_id: str, actor: Actor = Depends(broker), db: Session = D
 
 
 # ------------------------------------------------------------------------------ activity
+
+
+@router.get("/policies/{policy_id}/reconciliation")
+def policy_reconciliation(policy_id: str, _: Actor = Depends(broker), db: Session = Depends(get_db)):
+    """Levels 1 and 2 (internal ledger, payment records). Read-only."""
+    return reconciliation_svc.reconcile_policy(db, parse_uuid(policy_id, "policy"))
+
+
+@router.post("/policies/{policy_id}/reconciliation/provider-check")
+def policy_provider_reconciliation(policy_id: str, _: Actor = Depends(broker), db: Session = Depends(get_db)):
+    """All three levels, including read-only lookups at Stripe / PayPal. Changes nothing."""
+    return reconciliation_svc.reconcile_policy(db, parse_uuid(policy_id, "policy"), check_providers=True)
+
+
+@router.get("/reconciliation")
+def book_reconciliation(_: Actor = Depends(broker), db: Session = Depends(get_db)):
+    return reconciliation_svc.reconcile_book(db)
+
+
+@router.get("/integration-log")
+def integration_log(
+    _: Actor = Depends(broker),
+    db: Session = Depends(get_db),
+    provider: str | None = Query(None, max_length=20),
+    operation: str | None = Query(None, max_length=60),
+    status: str | None = Query(None, max_length=20),
+    policy: str | None = Query(None, max_length=40),
+    customer: str | None = Query(None, max_length=200),
+    reference: str | None = Query(None, max_length=255),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+):
+    def _start(d: date | None):
+        return datetime(d.year, d.month, d.day, tzinfo=UTC) if d else None
+
+    return integration_log_svc.list_events(
+        db, provider=provider, operation=operation, status=status, policy=policy, customer=customer,
+        reference=reference, date_from=_start(date_from),
+        date_to=_start(date_to) + timedelta(days=1) if date_to else None,
+    )
 
 
 @router.get("/activity")
