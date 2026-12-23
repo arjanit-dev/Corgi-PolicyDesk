@@ -1,0 +1,36 @@
+{
+  "_note": "Fetched server-side from the provider sandbox API after the run. Sandbox only (livemode false); no credentials included. metadata / custom_id values are PolicyDesk payment and refund IDs.",
+  "provider": "paypal",
+  "order": {
+    "id": "3S115172B3499744S",
+    "status": "COMPLETED",
+    "intent": "CAPTURE",
+    "purchase_units": [
+      {
+        "custom_id": "50791344-45ee-441e-b5a0-359c2a6038cd",
+        "invoice_id": "50791344-45ee-441e-b5a0-359c2a6038cd",
+        "description": "PolicyDesk premium \u2014 policy PD-2026-001008"
+      }
+    ]
+  },
+  "capture": {
+    "id": "3YR77852JH359571A",
+    "status": "PARTIALLY_REFUNDED",
+    "amount": {
+      "currency_code": "USD",
+      "value": "1460.00"
+    },
+    "custom_id": "50791344-45ee-441e-b5a0-359c2a6038cd",
+    "invoice_id": "50791344-45ee-441e-b5a0-359c2a6038cd",
+    "create_time": "2026-12-23T15:20:49Z"
+  },
+  "refund": {
+    "id": "7NE60849RA518581K",
+    "status": "COMPLETED",
+    "amount": {
+      "currency_code": "USD",
+      "value": "1340.00"
+    },
+    "create_time": "2026-12-23T07:21:01-08:00"
+  }
+}

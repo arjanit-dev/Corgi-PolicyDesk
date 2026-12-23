@@ -1,0 +1,57 @@
+# PolicyDesk local stack.
+#   docker compose up -d db            -> only PostgreSQL (for local dev / tests)
+#   docker compose up --build          -> full stack (db + backend + frontend)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: policydesk
+      POSTGRES_PASSWORD: policydesk
+      POSTGRES_DB: policydesk
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/scripts/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U policydesk"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://policydesk:policydesk@db:5432/policydesk
+      FRONTEND_URL: http://localhost:3100
+      CORS_ORIGINS: http://localhost:3100
+      # Idempotent: seeds the demo book only when the database is empty.
+      SEED_DEMO_DATA: "true"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "8100:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000
+      # Served over plain http://localhost in this stack; production keeps Secure cookies.
+      COOKIE_SECURE: "false"
+    ports:
+      - "3100:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:

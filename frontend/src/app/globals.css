@@ -1,0 +1,201 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-chrome: var(--chrome);
+  --color-surface: var(--surface);
+  --color-ink-faint: var(--ink-faint);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-soft: var(--brand-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  /* PolicyDesk — ink type, soft grey surface, white cards, refined Corgi orange accent */
+  --radius: 0.625rem;
+  --ink: #141826;           /* near-black navy: text, primary buttons, dark areas */
+  --ink-faint: #a2a3ad;     /* placeholders, section labels */
+  --surface: #f6f6f8;       /* app background behind cards */
+  --chrome: #f6f6f8;
+
+  --background: #ffffff;
+  --foreground: var(--ink);
+  --card: #ffffff;
+  --card-foreground: var(--ink);
+  --popover: #ffffff;
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: #ffffff;
+  --secondary: #f6f6f8;
+  --secondary-foreground: var(--ink);
+  --muted: #f6f6f8;
+  --muted-foreground: #6b6c76;
+  --accent: #f1f1f4;        /* hover / active nav */
+  --accent-foreground: var(--ink);
+  --brand: #ff5c00;        /* Corgi orange (corgi.com logo) */
+  --brand-foreground: #ffffff;
+  --brand-soft: #fff1e8;
+  --destructive: #d92d20;
+  --success: #12805c;
+  --success-soft: #e7f6ef;
+  --warning: #b25e09;
+  --warning-soft: #fdf4e3;
+  --info: #3054c6;
+  --info-soft: #edf1fc;
+  --border: #e4e4ea;
+  --input: #e4e4ea;
+  --ring: var(--ink);
+  --chart-1: var(--ink);
+  --chart-2: #ff5c00;
+  --chart-3: #6b6c76;
+  --chart-4: #12805c;
+  --chart-5: #b25e09;
+  --sidebar: #ffffff;
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--ink);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f1f1f4;
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: #e4e4ea;
+  --sidebar-ring: var(--ink);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  html {
+    @apply font-sans;
+  }
+  /* Tabular figures keep money columns aligned. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+ * Print frame (see PrintFrame): on screen a plain block wrapper; its letterhead and footer only exist
+ * on paper.
+ */
+.pd-print-frame, .pd-print-frame > tbody, .pd-print-frame > tbody > tr, .pd-print-frame > tbody > tr > td {
+  display: block;
+}
+.pd-print-frame > .pd-print-only { display: none; }
+
+/*
+ * Print / "Save as PDF": a statement must come out complete. The app shell is a fixed-height scroll
+ * container on screen, so it is released here; tables lose their horizontal scroll and truncation,
+ * rows never split across pages and the header row repeats on each page. Interactive controls carry
+ * .no-print. Tables render every row while printing (see usePrinting).
+ *
+ * The page itself has no margin, so the browser has no room for its own date / URL / page-number
+ * header and footer; the print frame provides the margins and repeats the Corgi letterhead and the
+ * PolicyDesk footer on every page.
+ */
+@media print {
+  @page { size: A4; margin: 0; }
+  .pd-print-frame { display: table !important; width: 100%; border-collapse: collapse; }
+  .pd-print-frame > thead { display: table-header-group !important; }
+  .pd-print-frame > tbody { display: table-row-group !important; }
+  .pd-print-frame > tfoot { display: table-footer-group !important; }
+  .pd-print-frame > * > tr { display: table-row !important; break-inside: auto !important; }
+  .pd-print-frame > * > tr > td { display: table-cell !important; padding: 0 12mm; vertical-align: top; }
+  .pd-print-frame > thead > tr > td { padding-top: 10mm; }
+  .pd-print-frame > tfoot > tr > td { padding-bottom: 8mm; vertical-align: bottom; }
+  .no-print { display: none !important; }
+  html, body { background: #fff !important; height: auto !important; overflow: visible !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-shadow: none !important; }
+  main .overflow-x-auto, main .overflow-hidden, main .overflow-auto { overflow: visible !important; }
+  table:not(.pd-print-frame) { width: 100% !important; font-size: 10.5px; }
+  thead { display: table-header-group; }
+  tfoot { display: table-row-group; }
+  table:not(.pd-print-frame) tr, li { break-inside: avoid; }
+  th, td { white-space: normal !important; max-width: none !important; }
+  td.truncate, td .truncate { overflow: visible !important; text-overflow: clip !important; white-space: normal !important; }
+  h1, h2 { break-after: avoid; }
+  a { color: inherit !important; text-decoration: none !important; }
+}
+/* Calendar (react-day-picker) in Corgi colours */
+.rdp-root.pd-calendar {
+  --rdp-accent-color: var(--brand);
+  --rdp-accent-background-color: var(--brand-soft);
+  --rdp-day-height: 30px;
+  --rdp-day-width: 32px;
+  --rdp-day_button-height: 28px;
+  --rdp-day_button-width: 28px;
+  --rdp-day_button-border-radius: 8px;
+  --rdp-nav-height: 1.75rem;
+  --rdp-nav_button-height: 1.75rem;
+  --rdp-nav_button-width: 1.75rem;
+  font-size: 0.8125rem;
+}
+.rdp-root.pd-calendar .rdp-month_caption { font-size: 0.875rem; }
+.rdp-root.pd-calendar .rdp-chevron { width: 14px; height: 14px; }
+.rdp-root.pd-calendar .rdp-day_button:hover:not([disabled]) { background: var(--accent); }
+.rdp-root.pd-calendar .rdp-selected .rdp-day_button { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+.rdp-root.pd-calendar .rdp-today:not(.rdp-outside):not(.rdp-selected) .rdp-day_button { color: var(--brand); font-weight: 600; }
+.rdp-root.pd-calendar .rdp-weekday { font-size: 0.6875rem; color: var(--muted-foreground); font-weight: 500; }
+.rdp-root.pd-calendar .rdp-dropdowns { font-weight: 600; }
+.rdp-root.pd-calendar .rdp-chevron { fill: var(--muted-foreground); }
+
+/* KaTeX formulas: inherit colour, keep tabular money digits */
+.pd-math .katex { font-size: 1em; }
+/* Formulas use the app typeface (Geist) instead of KaTeX's Computer Modern. */
+.pd-math .katex,
+.pd-math .katex * { font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif !important; font-style: normal !important; }
+.pd-math .katex { font-variant-numeric: tabular-nums; }
+.pd-math .katex .boxed, .pd-math .katex .fbox { border-color: var(--brand) !important; border-radius: 5px; }

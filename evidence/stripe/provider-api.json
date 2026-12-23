@@ -1,0 +1,39 @@
+{
+  "_note": "Fetched server-side from the provider sandbox API after the run. Sandbox only (livemode false); no credentials included. metadata / custom_id values are PolicyDesk payment and refund IDs.",
+  "provider": "stripe",
+  "checkout_session": {
+    "id": "cs_test_a08hnbrr4ELhTIlTVQKujzCcl63Qjr1Q0DgG2UVHPw3CSMffisWaNaqEAQ",
+    "status": "complete",
+    "payment_status": "paid",
+    "amount_total": 146000,
+    "currency": "usd",
+    "livemode": false,
+    "client_reference_id": "e0ed083b-395a-470f-b600-c3864056e1f6",
+    "metadata": {
+      "payment_id": "e0ed083b-395a-470f-b600-c3864056e1f6"
+    }
+  },
+  "payment_intent": {
+    "id": "pi_3UprNbJcQwXlbqX01BpQnT8m",
+    "status": "succeeded",
+    "amount": 146000,
+    "amount_received": 146000,
+    "currency": "usd",
+    "livemode": false,
+    "metadata": {
+      "payment_id": "e0ed083b-395a-470f-b600-c3864056e1f6"
+    }
+  },
+  "refunds": [
+    {
+      "id": "re_3UprNbJcQwXlbqX01oFvTNgm",
+      "status": "succeeded",
+      "amount": 134000,
+      "currency": "usd",
+      "metadata": {
+        "payment_id": "e0ed083b-395a-470f-b600-c3864056e1f6",
+        "refund_id": "3f4c85b3-3a94-460c-a072-e28a828cb8c6"
+      }
+    }
+  ]
+}
