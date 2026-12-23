@@ -3,7 +3,7 @@
 // are forwarded; webhooks go straight to the backend from the providers.
 import { NextResponse, type NextRequest } from "next/server";
 
-import { backendUrl, cookieOptions, SESSION_COOKIE } from "@/lib/session";
+import { BACKEND_TIMEOUT_MS, backendUrl, cookieOptions, SESSION_COOKIE } from "@/lib/session";
 
 const ALLOWED_PREFIXES = ["broker/", "portal/", "auth/me", "auth/notifications", "auth/password"];
 
@@ -31,6 +31,7 @@ async function forward(request: NextRequest, { params }: { params: Promise<{ pat
       headers,
       body: request.method === "GET" ? undefined : await request.text(),
       cache: "no-store",
+      signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
     });
   } catch {
     return NextResponse.json(

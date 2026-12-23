@@ -4,6 +4,10 @@
 export const SESSION_COOKIE = "pd_session";
 export const SESSION_MAX_AGE = 8 * 60 * 60;
 
+// A free Render instance can take ~50 s to wake up; past this the API is treated as unreachable
+// instead of holding the request until the platform's own timeout.
+export const BACKEND_TIMEOUT_MS = 70_000;
+
 export function backendUrl(): string {
   return (process.env.BACKEND_URL ?? "http://localhost:8100").replace(/\/$/, "");
 }

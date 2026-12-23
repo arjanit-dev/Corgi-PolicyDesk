@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { backendUrl, cookieOptions, SESSION_COOKIE } from "@/lib/session";
+import { BACKEND_TIMEOUT_MS, backendUrl, cookieOptions, SESSION_COOKIE } from "@/lib/session";
 
 export async function POST(request: NextRequest) {
   const body = await request.text();
@@ -11,6 +11,7 @@ export async function POST(request: NextRequest) {
       headers: { "Content-Type": "application/json" },
       body,
       cache: "no-store",
+      signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
     });
   } catch {
     return NextResponse.json(
