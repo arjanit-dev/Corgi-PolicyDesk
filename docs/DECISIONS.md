@@ -293,20 +293,21 @@ in `localStorage`.
 **Trade-off:** no extra table, but read-state does not follow the user across devices. For production,
 store it server-side.
 
-### D-28 · Hosting: Vercel + Render + Neon, one public demo with resettable data — 2026-12-23 · Accepted
-**Decision:** the Next.js frontend runs on Vercel, the FastAPI backend as a Docker web service on
-Render's free plan (`render.yaml`, region Virginia), and PostgreSQL on Vercel Postgres (Neon, US East),
+### D-28 · Hosting: Vercel (frontend, database) + Render (API) — 2026-12-23 · Accepted
+**Decision:** the Next.js frontend runs on Vercel, PostgreSQL on Vercel Postgres (Neon, free, US East),
+and the FastAPI backend as a Docker web service on Render's free plan (`render.yaml`, region Virginia),
 so all three run in the same region. The API uses Neon's direct (unpooled) URL: one small instance
-needs few connections, and it avoids pooler issues with migrations and prepared statements. The browser only talks to the Vercel app;
-the BFF route calls the API server-side, so the session cookie stays first-party and no CORS is needed
-for the browser. The deployment is seeded with the fictional demo book, and the demo broker can reset
-it so reviewers can repeat the $14 correction.
+needs few connections, and it avoids pooler issues with migrations and prepared statements. The
+browser only talks to the Vercel app; the BFF route calls the API server-side, so the session cookie
+stays first-party and no CORS is needed for the browser. The deployment is seeded with the fictional
+demo book, and the demo broker can reset it so reviewers can repeat the $14 correction.
 
-**Alternatives:** everything on one host (Render web service + Render Postgres) is fewer accounts, but
-Render's free database expires after 30 days; Fly.io / Railway need a card on file.
+**Alternatives:** Render's free PostgreSQL would keep the API and database in one Blueprint, but it
+expires 30 days after creation, which could take the demo down while it is still being reviewed.
+Fly.io / Railway need a card on file.
 
-**Trade-off:** Render's free service sleeps after inactivity, so the first request after a pause takes
-about a minute. Acceptable for a demo; a paid instance removes it.
+**Trade-off:** one connection string is copied from Vercel to Render by hand. Render's free service
+sleeps when idle, so the first request after a pause takes about a minute.
 
 ### D-29 · CI gates deployment — 2026-12-23 · Accepted
 **Decision:** GitHub Actions runs the backend suite against a real PostgreSQL service and the frontend
@@ -318,4 +319,4 @@ type check, lint and production build. Render redeploys only after those checks 
 ## Open items (not decisions)
 - Webhook delivery has been verified only by automated tests with signed fixtures, not yet against
   live sandbox deliveries (see [INTEGRATIONS.md](INTEGRATIONS.md)).
-- The public deployment is configured (`render.yaml`, Vercel project settings in the README) but not yet live.
+- The public deployment is configured (`render.yaml`, Vercel project settings in the README); going live is in progress.

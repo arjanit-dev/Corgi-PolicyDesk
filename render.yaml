@@ -1,12 +1,12 @@
-# Render Blueprint for the PolicyDesk API (free web service, Docker).
-# The database is Vercel Postgres (Neon, free); the frontend is deployed on Vercel.
+# Render Blueprint for the PolicyDesk API (free Docker web service).
+# The database is Vercel Postgres (Neon, free, US East); the frontend is deployed on Vercel.
 # Values marked `sync: false` are entered in the Render dashboard on first deploy and never committed.
 services:
   - type: web
     name: policydesk-api
     runtime: docker
     plan: free
-    region: virginia             # same region as the Vercel functions (iad1) and the Neon database (US East)
+    region: virginia             # same region as the Neon database and the Vercel functions (iad1)
     rootDir: backend
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
@@ -18,7 +18,7 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
-      - key: FRONTEND_URL          # e.g. https://policydesk.vercel.app (used for checkout return URLs)
+      - key: FRONTEND_URL          # e.g. https://policydesk-app.vercel.app (checkout return URLs)
         sync: false
       - key: CORS_ORIGINS          # same Vercel URL
         sync: false

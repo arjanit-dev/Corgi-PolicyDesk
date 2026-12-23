@@ -1,44 +1,22 @@
-# --- secrets: only .env.example is committed ---
+# secrets: only .env.example is committed
 .env
 .env.*
 !.env.example
-*.pem
-*.key
 
-# --- python ---
+# python
 __pycache__/
-*.py[cod]
 .venv/
-venv/
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
 
-# --- node / next.js ---
+# node / next.js
 node_modules/
 .next/
-out/
-.vercel/
 *.tsbuildinfo
 next-env.d.ts
-npm-debug.log*
 
-# --- test output ---
-frontend/test-results/
-frontend/playwright-report/
-frontend/blob-report/
-frontend/playwright/.cache/
+# playwright output
+test-results/
+playwright-report/
 
-# --- logs ---
-*.log
-
-# --- os / editors / local tooling ---
+# macOS
 .DS_Store
-.idea/
-.vscode/
-.claude/
-
-# --- unredacted evidence stays local ---
-evidence/raw/
