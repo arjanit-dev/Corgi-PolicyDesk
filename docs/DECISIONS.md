@@ -413,6 +413,4 @@ easy to forget before a review.
 ---
 
 ## Open items (not decisions)
-- Webhook delivery has been verified only by automated tests with signed fixtures, not yet against
-  live sandbox deliveries (see [INTEGRATIONS.md](INTEGRATIONS.md)).
-- The public deployment runs the code up to commit `fc94798`. Decisions D-30 to D-38 go live with the next push.
+- Live webhook delivery was verified on 2026-12-23 for both providers (see [INTEGRATIONS.md](INTEGRATIONS.md) §1).

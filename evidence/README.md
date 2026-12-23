@@ -18,6 +18,7 @@ secret, token or card number. All customers are fictional; all payments are sand
 | [reconciliation/](reconciliation/) | Real sandbox | Level-3 reconciliation of PD-2026-001003: a Stripe $17.50 and a PayPal $23.00 payment looked up read-only at each provider and matched on status, amount and currency; the simulated $1,500.00 payment is reported as *Simulated*, not as verified. Includes the integration-log rows for those lookups |
 | [financial-scenarios/](financial-scenarios/) | Simulated | `SCENARIOS.md`: the ledger, balance, revision history and reconciliation status of every seeded policy, exported from the API right after a demo reset, and the live correction preview for several dates. `book-reconciliation.json`: book-wide totals |
 | [screenshots/](screenshots/) | Simulated | The final-review features: demo accounts, correction preview with the known-loss confirmation, the three reconciliation levels, refund allocation in the cancellation preview, revision history by two brokers, book reconciliation, integration log |
+| [webhooks/](webhooks/) | Real sandbox | Live webhook delivery on the deployed site: two Stripe payments credited by `checkout.session.completed`, a PayPal payment captured after `CHECKOUT.ORDER.APPROVED`, and the later `PAYMENT.CAPTURE.COMPLETED` recorded as a duplicate. Integration log, payments, audit trail (actor `system:stripe-webhook` / `system:paypal-webhook`) and the customer's view; `live-webhooks.json` holds the same records. Rows marked *Reconstructed* arrived just before the integration-log release and were rebuilt from the stored webhook records |
 | [test-results/](test-results/) | Automated test | `backend-pytest.txt` (101 passed), `backend-tests-per-file.txt`, `e2e-playwright.txt` (4 passed), `frontend-checks.txt` (TypeScript, ESLint, production build) |
 
 ## Provider references
@@ -32,9 +33,7 @@ PayPal carries the payment ID as `custom_id` and `invoice_id`.
 
 ## Not covered here
 
-- **Live webhook delivery** from Stripe or PayPal. Signature verification, deduplication and
-  out-of-order handling are covered by automated tests only. See
-  [docs/INTEGRATIONS.md](../docs/INTEGRATIONS.md) §1.
+- **Out-of-order webhooks** in a live run. They are covered by automated tests.
 - **Stripe dashboard screenshots** need the account owner's login.
 - **A real declined sandbox card.** Failed payments are shown with the simulated provider and covered
   by tests.

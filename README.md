@@ -343,8 +343,8 @@ First-time setup, environment variables, migrations policy, rollback and the col
 ---
 
 ## Known limitations
-- **Webhooks:** live delivery is not yet observed. The logic is covered by tests with signed fixtures,
-  and payments are confirmed server-side without webhooks (see INTEGRATIONS.md).
+- **Webhooks:** verified live for Stripe and PayPal. Payments are also confirmed server-side when the
+  customer returns, so a missed webhook never loses a payment (see INTEGRATIONS.md).
 - **Hosting:** free tiers; the API sleeps when idle (first request after a pause is slow).
 - **Provider calls are synchronous** within the request; production would use a job queue for refunds
   and reconciliation.

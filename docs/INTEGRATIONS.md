@@ -28,9 +28,19 @@ through one state machine (`services/payments.py::apply_payment_state`). The gua
 | Server-side confirmation after redirect | ✅ Verified | ✅ Verified (capture) |
 | Status shown to customer and broker (pending → succeeded / canceled) | ✅ Verified | ✅ Verified |
 | Refund through the original provider | ✅ Verified | ✅ Verified |
-| Webhook signature verification | 🧪 Automated tests only | 🧪 Automated tests only |
-| Webhook delivery from the provider | ⚪ Not verified | ⚪ Not verified |
+| Webhook signature verification | ✅ Verified (live) | ✅ Verified (live) |
+| Webhook delivery from the provider | ✅ Verified (live) | ✅ Verified (live) |
+| Duplicate webhook has no effect | 🧪 Automated tests | ✅ Verified (live) |
 | Read-only lookup for reconciliation (level 3) | 🧪 Automated tests (mocked provider) | 🧪 Automated tests only |
+
+**Live webhooks, 2026-12-23, on the deployed site** ([evidence/webhooks/](../evidence/webhooks/)).
+The deployed `FRONTEND_URL` pointed to a wrong host at the time, so the customer never returned to
+PolicyDesk after paying. The webhooks alone confirmed the payments:
+- Stripe: two partial payments ($100.00, $101.00), each credited by a signed
+  `checkout.session.completed` (actor `system:stripe-webhook`).
+- PayPal: $50.00. `CHECKOUT.ORDER.APPROVED` made the backend capture the order server-side
+  (capture `44N06647JC630591L`). The later `PAYMENT.CAPTURE.COMPLETED` was recorded as a duplicate
+  and changed nothing.
 
 **Real sandbox transactions, 2026-12-23**, initiated through the PolicyDesk UI:
 

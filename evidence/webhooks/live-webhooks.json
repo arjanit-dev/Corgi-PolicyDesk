@@ -1,0 +1,169 @@
+{
+  "description": "Live webhook delivery on the deployed site (2026-12-23, sandbox). Policy PD-2026-001003, policyholder Grace Whitfield. The customer did not return to PolicyDesk after paying, so the signed webhooks alone confirmed each payment.",
+  "result": {
+    "stripe": "Two payments credited by checkout.session.completed (actor system:stripe-webhook).",
+    "paypal": "CHECKOUT.ORDER.APPROVED made the backend capture the order; the later PAYMENT.CAPTURE.COMPLETED was recorded as a duplicate and changed nothing."
+  },
+  "integration_log": {
+    "summary": {
+      "total": 4,
+      "succeeded": 3,
+      "failed": 0,
+      "pending": 0,
+      "last_successful_provider_interaction": "2026-12-23T23:26:37.685838+00:00"
+    },
+    "items": [
+      {
+        "occurred_at": "2026-12-23T23:26:57.671285+00:00",
+        "provider": "paypal",
+        "operation": "webhook.PAYMENT.CAPTURE.COMPLETED",
+        "direction": "inbound",
+        "status": "ignored",
+        "result": "ignored",
+        "is_simulated": false,
+        "policy_number": null,
+        "amount_cents": null,
+        "currency": null,
+        "external_reference": null,
+        "external_event_id": "WH-8D91865020912361Y-88T57644MF2190411",
+        "error": "duplicate"
+      },
+      {
+        "occurred_at": "2026-12-23T23:26:37.685838+00:00",
+        "provider": "paypal",
+        "operation": "webhook.CHECKOUT.ORDER.APPROVED",
+        "direction": "inbound",
+        "status": "succeeded",
+        "result": "processed",
+        "is_simulated": false,
+        "policy_number": null,
+        "amount_cents": null,
+        "currency": null,
+        "external_reference": null,
+        "external_event_id": "WH-6TP56668LE1424258-1XF94054PN514121S",
+        "error": null
+      },
+      {
+        "occurred_at": "2026-12-23T23:22:03.120890+00:00",
+        "provider": "stripe",
+        "operation": "webhook.checkout.session.completed",
+        "direction": "inbound",
+        "status": "succeeded",
+        "result": "processed",
+        "is_simulated": false,
+        "policy_number": null,
+        "amount_cents": null,
+        "currency": null,
+        "external_reference": null,
+        "external_event_id": "evt_1Upyr8JcQwXlbqX07jKj9Mrm",
+        "error": null
+      },
+      {
+        "occurred_at": "2026-12-23T23:19:54.263442+00:00",
+        "provider": "stripe",
+        "operation": "webhook.checkout.session.completed",
+        "direction": "inbound",
+        "status": "succeeded",
+        "result": "processed",
+        "is_simulated": false,
+        "policy_number": null,
+        "amount_cents": null,
+        "currency": null,
+        "external_reference": null,
+        "external_event_id": "evt_1Upyp4JcQwXlbqX0meVezShd",
+        "error": null
+      }
+    ]
+  },
+  "payments": [
+    {
+      "created_at": "2026-12-23T23:23:07.103728+00:00",
+      "provider": "paypal",
+      "status": "succeeded",
+      "amount_cents": 5000,
+      "currency": "USD",
+      "provider_order_id": "5NJ23789UK806801S",
+      "provider_payment_id": "44N06647JC630591L",
+      "succeeded_at": "2026-12-23T23:26:39.020756+00:00"
+    },
+    {
+      "created_at": "2026-12-23T23:21:34.407838+00:00",
+      "provider": "stripe",
+      "status": "succeeded",
+      "amount_cents": 10100,
+      "currency": "USD",
+      "provider_order_id": "cs_test_a0dDVKEvyY7uKzEQSmT5GvgjonyElLEG71aZUFNt1dHXvusjHnv7VFbZs3",
+      "provider_payment_id": "pi_3Upyr8JcQwXlbqX00203sm1C",
+      "succeeded_at": "2026-12-23T23:22:03.138481+00:00"
+    },
+    {
+      "created_at": "2026-12-23T23:18:33.881321+00:00",
+      "provider": "stripe",
+      "status": "succeeded",
+      "amount_cents": 10000,
+      "currency": "USD",
+      "provider_order_id": "cs_test_a0xxuECMJQLuS3mr0L8zpLqfth51VTZ69fwJsIw3Dw59H3fqYJTf1kHU0Q",
+      "provider_payment_id": "pi_3Upyp3JcQwXlbqX00hS1Kfrb",
+      "succeeded_at": "2026-12-23T23:19:54.284083+00:00"
+    }
+  ],
+  "audit": [
+    {
+      "created_at": "2026-12-23T23:26:39.020756+00:00",
+      "actor": "system:paypal-webhook",
+      "action": "payment.succeeded",
+      "details": {
+        "source": "webhook:CHECKOUT.ORDER.APPROVED",
+        "amount_cents": 5000,
+        "provider_payment_id": "44N06647JC630591L"
+      }
+    },
+    {
+      "created_at": "2026-12-23T23:23:07.174987+00:00",
+      "actor": "grace@harborpointmarine.example",
+      "action": "payment.created",
+      "details": {
+        "provider": "paypal",
+        "amount_cents": 5000
+      }
+    },
+    {
+      "created_at": "2026-12-23T23:22:03.138481+00:00",
+      "actor": "system:stripe-webhook",
+      "action": "payment.succeeded",
+      "details": {
+        "source": "webhook:checkout.session.completed",
+        "amount_cents": 10100,
+        "provider_payment_id": "pi_3Upyr8JcQwXlbqX00203sm1C"
+      }
+    },
+    {
+      "created_at": "2026-12-23T23:21:34.432165+00:00",
+      "actor": "grace@harborpointmarine.example",
+      "action": "payment.created",
+      "details": {
+        "provider": "stripe",
+        "amount_cents": 10100
+      }
+    },
+    {
+      "created_at": "2026-12-23T23:19:54.284083+00:00",
+      "actor": "system:stripe-webhook",
+      "action": "payment.succeeded",
+      "details": {
+        "source": "webhook:checkout.session.completed",
+        "amount_cents": 10000,
+        "provider_payment_id": "pi_3Upyp3JcQwXlbqX00hS1Kfrb"
+      }
+    },
+    {
+      "created_at": "2026-12-23T23:18:34.002927+00:00",
+      "actor": "grace@harborpointmarine.example",
+      "action": "payment.created",
+      "details": {
+        "provider": "stripe",
+        "amount_cents": 10000
+      }
+    }
+  ]
+}
